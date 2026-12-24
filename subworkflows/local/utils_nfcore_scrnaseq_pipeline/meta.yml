@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "pipeline_initialisation"
+description: |
+  Pipeline-specific initialisation and completion. PIPELINE_INITIALISATION prints the version,
+  validates the parameters with nf-schema, checks the Nextflow configuration, reads every input
+  table (each validated against its schema in assets/), normalises the --input rows (modality,
+  canonical sample ID, chemistry, lanes, captures) and runs every start-up check that nf-schema
+  cannot express, so that a failure stops the run before any task starts, with one message that
+  lists every problem found. It emits the items of the three entry channels. PIPELINE_COMPLETION
+  prints the completion summary. The file also holds the functions behind these steps:
+  normalisation, reference, whitelist and annotation-asset resolution, and the checks.
+keywords:
+  - initialisation
+  - validation
+  - samplesheet
+  - completion
+components:
+  - utils_nfschema_plugin
+  - utils_nfcore_pipeline
+  - utils_nextflow_pipeline
+  # the completionSummary function, included from utils_nfcore_pipeline
+  - completionsummary
+input:
+  - version:
+      description: Boolean, print the pipeline version and exit
+  - validate_params:
+      description: Boolean, validate the parameters against nextflow_schema.json
+  - monochrome_logs:
+      description: Boolean, no coloured log output
+  - nextflow_cli_args:
+      description: List of positional Nextflow command-line arguments
+  - outdir:
+      description: String, the output directory
+  - help:
+      description: Boolean, print the help message and exit
+  - help_full:
+      description: Boolean, print the full help message
+  - show_hidden:
+      description: Boolean, show hidden parameters in the help message
+  - pipeline_params:
+      description: Map, the pipeline parameters for the input tables and the start-up checks
+output:
+  - captures:
+      description: |
+        Channel [ capture_meta, [ library, ... ] ], FASTQ entry, one item per capture.
+        capture_meta = [ id, chemistry, aligner, pool_type ]; a library is
+        [ sample, modality, chemistry, feature_ref, capture, lanes: [ [ row, fastq_1, fastq_2 ], ... ] ]
+  - matrices:
+      description: Channel [ capture_meta, matrix_row ], matrix entry, one item per row of --input_matrices
+  - h5ad:
+      description: Channel [ meta, h5ad, vdj_h5mu or [], prot_h5ad or [] ], .h5ad entry, meta = [ id ] (the analysis ID)
+  - versions:
+      description: Channel, empty (the initialisation runs no process)
+authors:
+  - "Molecular and Genomics Informatics Core (MaGIC)"
+maintainers:
+  - "Molecular and Genomics Informatics Core (MaGIC)"

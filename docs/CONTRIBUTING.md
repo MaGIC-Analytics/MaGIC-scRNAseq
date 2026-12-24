@@ -20,20 +20,16 @@ This page describes the recommended nf-core way to contribute to both magic/scrn
 To contribute code to any nf-core pipeline:
 
 - [ ] Ensure you have Nextflow, nf-core tools, and nf-test installed. See the [nf-core/tools repository](https://github.com/nf-core/tools) for instructions.
-- [ ] Check whether a GitHub [issue](https://github.com/magic/scrnaseq/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
-- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [magic/scrnaseq repository](https://github.com/magic/scrnaseq) to your GitHub account.
+- [ ] Check whether a GitHub [issue](https://github.com/MaGIC-Analytics/MaGIC-scRNAseq/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
+- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [magic/scrnaseq repository](https://github.com/MaGIC-Analytics/MaGIC-scRNAseq) to your GitHub account.
 - [ ] Create a branch on your forked repository and make your changes following [pipeline conventions](#pipeline-contribution-conventions) (if applicable).
 - [ ] To fix major bugs, name your branch `patch` and follow the [patch release](#patch-release) process.
 - [ ] Update relevant documentation within the `docs/` folder, use nf-core/tools to update `nextflow_schema.json`, and update `CITATIONS.md`.
 - [ ] Run and/or update tests. See [Testing](#testing) for more information.
 - [ ] [Lint](#lint-tests) your code with nf-core/tools.
-- [ ] Submit a pull request (PR) against the `dev` branch and request a review.
+- [ ] Submit a pull request (PR) against the `main` branch and request a review.
 
 If you are not used to this workflow with Git, see the [GitHub documentation](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests) or [Git resources](https://try.github.io/) for more information.
-
-
-
-
 
 ### Testing
 
@@ -41,18 +37,20 @@ Once you have made your changes, run the pipeline with nf-test to test them loca
 For additional information, use the `--verbose` flag to view the Nextflow console log output.
 
 ```bash
-nf-test test --tag test --profile +docker --verbose
+nf-test test --profile +docker --verbose
 ```
 
 If you have added new functionality, ensure you update the test assertions in the `.nf.test` files in the `tests/` directory.
 Update the snapshots with the following command:
 
 ```bash
-nf-test test --tag test --profile +docker --verbose --update-snapshots
+nf-test test --profile +docker --verbose --update-snapshot
 ```
 
-When you create a pull request with changes, GitHub Actions will run automatic tests.
-Pull requests are typically reviewed when these tests are passing.
+When you open a pull request, or push to `main`, the GitHub Actions workflow `.github/workflows/ci.yml` runs.
+Pull requests are typically reviewed when it passes.
+It has two jobs: `lint` (`nf-core pipelines lint` and `nextflow lint .`) and `nf-test` (the whole suite with `--profile +docker`, split into shards that run in parallel).
+It uses the same tool versions as the `magic-devtools` image of magic-containers: Nextflow 26.10.5, nf-test 0.9.5 and nf-core/tools 4.2.2.
 
 Two types of tests are typically run:
 
@@ -71,18 +69,18 @@ For more information about linting tests, see [nf-core/tools API documentation](
 #### Pipeline tests
 
 Each nf-core pipeline should be set up with a minimal set of test data.
-GitHub Actions runs the pipeline on this data to ensure it runs through and exits successfully.
+The `nf-test` job of `ci.yml` runs the pipeline tests on this data, with the fixtures of `MaGIC-Analytics/MaGIC-TestData` checked out beside the repository.
 If there are any failures then the automated tests fail.
-These tests are run with the latest available version of Nextflow and the minimum required version specified in the pipeline code.
+These tests are run with Nextflow 26.10.5, the version the pipeline is developed with; the versions it has been tested with are listed in the [README](../README.md#requirements-and-tested-environments).
 
 ### Patch release
 
 > [!WARNING]
 > Only in the unlikely event of a release that contains a critical bug.
 
-- [ ] Create a new branch `patch` on your fork based on `upstream/main` or `upstream/master`.
+- [ ] Create a new branch `patch` on your fork based on `upstream/main`.
 - [ ] Fix the bug and use nf-core/tools to bump the version to the next semantic version, for example, `1.2.3` → `1.2.4`.
-- [ ] Open a Pull Request from `patch` directly to `main`/`master` with the changes.
+- [ ] Open a Pull Request from `patch` directly to `main` with the changes.
 
 ### Pipeline contribution conventions
 
@@ -98,7 +96,7 @@ Please also refer to the [pipeline-specific contribution guidelines](#pipeline-s
 - [ ] Define the output channel if needed. Mix the version output channel into `ch_versions` and relevant files into `ch_multiqc`.
 - [ ] Add new or updated parameters to `nextflow.config` with a [default value](#default-parameter-values).
 - [ ] Add new or updated parameters and relevant help text to `nextflow_schema.json` with [nf-core/tools](#default-parameter-values).
-- [ ] Add validation for relevant parameters to the pipeline utilisation section of `utils_nfcore_\_pipeline/main.nf` subworkflow.
+- [ ] Add validation for relevant parameters to the start-up checks (`validateStartup`) of the `subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf` subworkflow.
 - [ ] Perform local tests to validate that the new code works as expected.
   - [ ] If applicable, add a new test in the `tests` directory.
 - [ ] Update `usage.md`, `output.md`, and `citation.md` as appropriate.
@@ -156,4 +154,23 @@ If you update images or graphics, follow the nf-core [style guidelines](https://
 
 ## Pipeline specific contribution guidelines
 
-<!-- TODO nf-core: Add any pipeline specific contribution guidelines here, such as coding styles, procedures, checklists etc. -->
+- **Components.** nf-core modules and subworkflows come from nf-core/modules; the `magic`
+  modules and the `differential_analysis` subworkflow come from
+  [MaGIC-Modules](https://github.com/MaGIC-Analytics/MaGIC-Modules) and are installed or updated
+  with `nf-core modules --git-remote https://github.com/MaGIC-Analytics/MaGIC-Modules.git install|update <name>`
+  (`nf-core subworkflows ...` for the subworkflow). Never edit files under `modules/nf-core/`,
+  `modules/magic/`, `subworkflows/nf-core/` or `subworkflows/magic/`, or `modules.json`, by hand:
+  change the component in its own repository and update it here.
+- **Tool options** go into `ext.args` in `conf/modules.config`, never into a module's `script:`
+  block. Resources come from the standard nf-core labels in `conf/base.config`; a module sets no
+  `cpus`, `memory` or `time` of its own.
+- **Software versions.** Local modules write `versions.yml` and emit it on the `versions` topic. A
+  process downstream of MultiQC (`SUMMARY_JSON`) emits its `versions.yml` without the topic:
+  MultiQC waits for the topic to close, so a topic emitter after it deadlocks the run.
+- **No site-specific settings.** Cluster paths, queues and reference genome paths belong in a
+  separate configuration loaded with `-c` (the README's quick start), not in this repository.
+- **De-identified IDs.** Sample and project IDs in code, tests and documentation are opaque, for
+  example `PRJ042_S01`.
+- **Checks before a pull request**, all through the `nfx` wrapper of magic-containers (see the
+  README): `nfx nf-core pipelines lint`, `nfx nextflow lint .` and
+  `nfx nf-test test --profile +docker`.

@@ -1,0 +1,50 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/MaGIC-Analytics/MaGIC-scRNAseq/main/assets/schema_subsets.json",
+    "title": "magic/scrnaseq pipeline - params.subsets schema",
+    "description": "Cell subsets to analyse again within the run, given with --subsets. One row per subset. <analysis_id>__<subset_id> is at most 64 characters (checked at start-up).",
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "subset_id": {
+                "type": "string",
+                "pattern": "^(?!.*__)[A-Za-z0-9_.-]{1,64}$",
+                "description": "Subset ID; it names the subset's results.",
+                "errorMessage": "Subset ID must be 1 to 64 characters from A-Z, a-z, 0-9, '_', '.' and '-', and must not contain '__'"
+            },
+            "obs_col": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Cell annotation column that selects the cells, for example cell_type_consensus or leiden_0.5.",
+                "errorMessage": "obs_col must not be empty"
+            },
+            "include_values": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Values of obs_col to keep, separated by semicolons, for example 'T cell;NK cell'.",
+                "errorMessage": "include_values must not be empty"
+            },
+            "reintegrate": {
+                "type": "boolean",
+                "default": true,
+                "description": "Select variable genes again and integrate the subset again (true or false).",
+                "errorMessage": "reintegrate must be true or false"
+            },
+            "run_pseudobulk": {
+                "type": "boolean",
+                "default": true,
+                "description": "Run pseudobulk differential expression on the subset (true or false).",
+                "errorMessage": "run_pseudobulk must be true or false"
+            },
+            "run_trajectory": {
+                "type": "boolean",
+                "default": false,
+                "description": "Run trajectory analysis on the subset (true or false).",
+                "errorMessage": "run_trajectory must be true or false"
+            }
+        },
+        "required": ["subset_id", "obs_col", "include_values"]
+    },
+    "uniqueEntries": ["subset_id"]
+}

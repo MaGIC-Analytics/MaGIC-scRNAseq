@@ -1,27 +1,107 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/magic/scrnaseq/master/nextflow_schema.json",
+    "$id": "https://raw.githubusercontent.com/magic/scrnaseq/main/nextflow_schema.json",
     "title": "magic/scrnaseq pipeline parameters",
     "description": "Single-cell and single-nucleus RNA-seq pipeline for 10x Genomics and Parse Biosciences data, from reads or matrices to annotated, integrated cells and reports",
     "type": "object",
     "$defs": {
         "input_output_options": {
-            "title": "Input/output options",
+            "title": "Input and output",
             "type": "object",
             "fa_icon": "fas fa-terminal",
-            "description": "Define where the pipeline should find input data and save output data.",
-            "required": ["input", "outdir"],
+            "description": "Exactly one of --input, --input_matrices and --input_h5ad; the optional tables; where results go.",
+            "required": [
+                "outdir"
+            ],
             "properties": {
                 "input": {
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
-                    "schema": "assets/schema_input.json",
                     "mimetype": "text/csv",
-                    "pattern": "^\\S+\\.csv$",
-                    "description": "Path to comma-separated file containing information about the samples in the experiment.",
-                    "help_text": "You will need to create a design file with information about the samples in your experiment before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row.",
+                    "pattern": "^\\S+\\.(csv|tsv)$",
+                    "schema": "assets/schema_input.json",
+                    "description": "Samplesheet of FASTQ libraries (CSV or TSV): sample, fastq_1, fastq_2, and optional modality, chemistry, feature_ref and capture.",
+                    "help_text": "Starts the run from reads. Give exactly one of --input, --input_matrices and --input_h5ad. One row per lane; rows with the same sample, modality and capture are pooled as lanes of one library.",
                     "fa_icon": "fas fa-file-csv"
+                },
+                "input_matrices": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "mimetype": "text/csv",
+                    "pattern": "^\\S+\\.(csv|tsv)$",
+                    "schema": "assets/schema_matrices.json",
+                    "description": "Table of count matrices (CSV or TSV), one row per sample or pool: sample, format, filtered_matrix, and optional raw_matrix, chemistry, adt_matrix, hto_matrix, vdj_dir, velocity_matrix and assignments.",
+                    "help_text": "Starts the run from matrices that were quantified elsewhere (10x .h5, MTX folders, Parse DGE folders, .h5ad files or count tables). Give exactly one of --input, --input_matrices and --input_h5ad.",
+                    "fa_icon": "fas fa-file-csv"
+                },
+                "input_h5ad": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.h5ad$",
+                    "description": "One AnnData file of cells that passed QC (or were already integrated), to start the run at integration.",
+                    "help_text": "Give exactly one of --input, --input_matrices and --input_h5ad.",
+                    "fa_icon": "fas fa-file"
+                },
+                "input_vdj_h5mu": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.h5mu$",
+                    "description": "V(D)J repertoire of the cells in --input_h5ad, as a MuData file.",
+                    "fa_icon": "fas fa-file"
+                },
+                "input_prot_h5ad": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.h5ad$",
+                    "description": "Surface-protein counts of the cells in --input_h5ad, as an AnnData file.",
+                    "fa_icon": "fas fa-file"
+                },
+                "sample_map": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "mimetype": "text/csv",
+                    "pattern": "^\\S+\\.(csv|tsv)$",
+                    "schema": "assets/schema_sample_map.json",
+                    "description": "Table (CSV or TSV) that splits capture pools into biological samples: pool_id, sample, demux_type (flex_probe, hto or parse_well) and barcode_id.",
+                    "fa_icon": "fas fa-sitemap"
+                },
+                "metadata": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "mimetype": "text/csv",
+                    "pattern": "^\\S+\\.(csv|tsv)$",
+                    "schema": "assets/schema_metadata.json",
+                    "description": "Sample metadata (CSV or TSV): sample, condition and any further covariate columns, one row per biological sample.",
+                    "help_text": "Must name exactly the biological samples of the run: the samples of --sample_map for pooled captures, otherwise the samples of the input table.",
+                    "fa_icon": "fas fa-table"
+                },
+                "contrasts": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "mimetype": "text/csv",
+                    "pattern": "^\\S+\\.(csv|tsv)$",
+                    "schema": "assets/schema_contrasts.json",
+                    "description": "Contrasts table (CSV or TSV): contrast_id, variable, reference, target, and optional formula and comparison. Requires --metadata.",
+                    "help_text": "Composition testing, pseudobulk differential expression and condition-aware communication run only when both --metadata and --contrasts are given.",
+                    "fa_icon": "fas fa-balance-scale"
+                },
+                "subsets": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "mimetype": "text/csv",
+                    "pattern": "^\\S+\\.(csv|tsv)$",
+                    "schema": "assets/schema_subsets.json",
+                    "description": "Table (CSV or TSV) of cell subsets to analyse again: subset_id, obs_col, include_values, and optional reintegrate, run_pseudobulk and run_trajectory.",
+                    "fa_icon": "fas fa-filter"
                 },
                 "outdir": {
                     "type": "string",
@@ -29,10 +109,747 @@
                     "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
                     "fa_icon": "fas fa-folder-open"
                 },
+                "analysis_id": {
+                    "type": "string",
+                    "default": "magic_scrnaseq",
+                    "pattern": "^(?!.*__)[A-Za-z0-9_.-]{1,40}$",
+                    "description": "Analysis ID: the prefix of the run's cohort files and result folders.",
+                    "help_text": "1 to 40 characters from A-Z, a-z, 0-9, '_', '.' and '-', without '__'. Cell-type and subset IDs are appended to it.",
+                    "fa_icon": "fas fa-tag"
+                }
+            }
+        },
+        "assay_options": {
+            "title": "Assay and aligner",
+            "type": "object",
+            "fa_icon": "fas fa-vials",
+            "description": "What was sequenced and how the reads are quantified.",
+            "properties": {
+                "assay_type": {
+                    "type": "string",
+                    "default": "scrna",
+                    "enum": [
+                        "scrna",
+                        "snrna"
+                    ],
+                    "description": "Whole cells (scrna) or nuclei (snrna); selects the preset QC thresholds.",
+                    "fa_icon": "fas fa-microscope"
+                },
+                "aligner": {
+                    "type": "string",
+                    "default": "auto",
+                    "enum": [
+                        "auto",
+                        "cellranger",
+                        "splitpipe",
+                        "starsolo"
+                    ],
+                    "description": "Read aligner: auto (split-pipe for Parse libraries, Cell Ranger for 10x libraries), cellranger, splitpipe or starsolo.",
+                    "help_text": "STARsolo takes 10x gene-expression libraries with a versioned chemistry (10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3) and a barcode whitelist; it does not take Flex, Parse, surface-protein, hashtag or V(D)J libraries.",
+                    "fa_icon": "fas fa-align-center"
+                },
+                "species": {
+                    "type": "string",
+                    "enum": [
+                        "human",
+                        "mouse",
+                        "other"
+                    ],
+                    "description": "Species of the samples: human, mouse or other. It sets the gene-name patterns of mitochondrial and other genes, the cell-cycle genes, the default annotation references and the bundled gene sets. No default: when not given, the species of the --genome entry is used, and without either the run stops.",
+                    "help_text": "With other, no species-specific default applies: transcription-factor and pathway activities, hallmark scores and the annotation references run only from gene sets or models given explicitly.",
+                    "fa_icon": "fas fa-paw"
+                },
+                "parse_kit": {
+                    "type": "string",
+                    "enum": [
+                        "WT_mini",
+                        "WT",
+                        "WT_mega",
+                        "WT_mega_384",
+                        "WT_penta",
+                        "WT_penta_384",
+                        "MAX_WT_S",
+                        "MAX_WT_M",
+                        "MAX_WT_L",
+                        "MAX_WT_L_384"
+                    ],
+                    "description": "Parse Biosciences kit of the run, as split-pipe names it. Required for a run from Parse FASTQ files.",
+                    "fa_icon": "fas fa-box"
+                },
+                "feature_ref": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.csv$",
+                    "description": "Feature reference CSV for the surface-protein (csp) and hashtag (hto) libraries of the run; a library's own feature_ref cell wins.",
+                    "fa_icon": "fas fa-barcode"
+                },
+                "starsolo_whitelist": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Cell-barcode whitelist file for STARsolo, used for every library of the run. Allowed only when all libraries have the same chemistry; otherwise the site's whitelists by chemistry are used.",
+                    "fa_icon": "fas fa-list"
+                }
+            }
+        },
+        "reference_options": {
+            "title": "Reference",
+            "type": "object",
+            "fa_icon": "fas fa-dna",
+            "description": "Genome, annotation and aligner indices. An explicit parameter wins over the --genome entry.",
+            "properties": {
+                "genome": {
+                    "type": "string",
+                    "description": "Key into the genome definitions of the site configuration (params.genomes).",
+                    "help_text": "An entry may define fasta, gtf, cellranger_index, cellranger_vdj_index, star_index, splitpipe_index, flex_probe_set and kraken_db. An explicitly set parameter of the same name wins.",
+                    "fa_icon": "fas fa-book"
+                },
+                "fasta": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Genome FASTA, may be gzipped. Builds a missing aligner index together with --gtf.",
+                    "fa_icon": "far fa-file-code"
+                },
+                "gtf": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Gene annotation GTF matching the genome, may be gzipped.",
+                    "fa_icon": "far fa-file-code"
+                },
+                "cellranger_index": {
+                    "type": "string",
+                    "format": "path",
+                    "exists": true,
+                    "description": "Cell Ranger reference folder or .tar.gz archive. Built from --fasta and --gtf when not given.",
+                    "fa_icon": "fas fa-bezier-curve"
+                },
+                "cellranger_vdj_index": {
+                    "type": "string",
+                    "format": "path",
+                    "exists": true,
+                    "description": "Cell Ranger V(D)J reference folder or .tar.gz archive, for vdj_t and vdj_b libraries. Built from --fasta and --gtf when not given.",
+                    "fa_icon": "fas fa-bezier-curve"
+                },
+                "star_index": {
+                    "type": "string",
+                    "format": "path",
+                    "exists": true,
+                    "description": "STAR index folder or .tar.gz archive for STARsolo. Built from --fasta and --gtf when not given.",
+                    "fa_icon": "fas fa-bezier-curve"
+                },
+                "splitpipe_index": {
+                    "type": "string",
+                    "format": "path",
+                    "exists": true,
+                    "description": "split-pipe reference folder or .tar.gz archive for Parse libraries. Built from --fasta and --gtf when not given.",
+                    "fa_icon": "fas fa-bezier-curve"
+                },
+                "flex_probe_set": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "10x Flex probe set CSV matching the Cell Ranger reference. Required for 10x_flex libraries on Cell Ranger; giving it makes chemistry auto mean 10x_flex.",
+                    "fa_icon": "fas fa-vial"
+                },
+                "extra_fasta": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Extra FASTA records (transgenes, reporters, pathogens) added to the genome before an index is built.",
+                    "fa_icon": "far fa-file-code"
+                },
+                "extra_gtf": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "GTF records for --extra_fasta. Without it, each extra FASTA record becomes one single-exon gene.",
+                    "fa_icon": "far fa-file-code"
+                },
+                "custom_probes_csv": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.csv$",
+                    "description": "Custom 10x Flex probes added to the probe set; giving it makes chemistry auto mean 10x_flex.",
+                    "fa_icon": "fas fa-vial"
+                },
+                "exogenous_features": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "File with one feature ID per line marking exogenous features (transgenes, reporters) for QC and variable-gene selection.",
+                    "fa_icon": "fas fa-list"
+                },
+                "save_reference": {
+                    "type": "boolean",
+                    "description": "Publish the references and indices the run builds to <outdir>/reference/.",
+                    "fa_icon": "fas fa-save"
+                }
+            }
+        },
+        "contaminant_options": {
+            "title": "Contaminant screen",
+            "type": "object",
+            "fa_icon": "fas fa-biohazard",
+            "description": "Kraken2 and Bracken on a subsample of the cDNA reads, for runs from FASTQ files.",
+            "properties": {
+                "skip_kraken": {
+                    "type": "boolean",
+                    "description": "Skip the contaminant screen. Without it, --kraken_db is required for a run from FASTQ files: the screen is never skipped silently.",
+                    "fa_icon": "fas fa-fast-forward"
+                },
+                "kraken_db": {
+                    "type": "string",
+                    "format": "path",
+                    "exists": true,
+                    "description": "Kraken2 database folder or .tar.gz archive, holding the Bracken file database<N>mers.kmer_distrib for --bracken_read_length.",
+                    "fa_icon": "fas fa-database"
+                },
+                "kraken_subsample_n": {
+                    "type": "integer",
+                    "default": 1000000,
+                    "minimum": 1,
+                    "description": "Reads of the cDNA read subsampled per library for the contaminant screen.",
+                    "fa_icon": "fas fa-compress"
+                },
+                "bracken_read_length": {
+                    "type": "integer",
+                    "default": 100,
+                    "minimum": 1,
+                    "description": "Read length for Bracken; the database must contain database<N>mers.kmer_distrib for it.",
+                    "fa_icon": "fas fa-ruler-horizontal"
+                },
+                "bracken_level": {
+                    "type": "string",
+                    "default": "S",
+                    "enum": [
+                        "D",
+                        "P",
+                        "C",
+                        "O",
+                        "F",
+                        "G",
+                        "S"
+                    ],
+                    "description": "Taxonomic rank for Bracken abundance re-estimation.",
+                    "fa_icon": "fas fa-sitemap"
+                }
+            }
+        },
+        "ambient_adt_options": {
+            "title": "Ambient RNA and surface protein",
+            "type": "object",
+            "fa_icon": "fas fa-wind",
+            "description": "Removal of ambient RNA per capture and normalisation of surface-protein counts.",
+            "properties": {
+                "ambient_method": {
+                    "type": "string",
+                    "default": "auto",
+                    "enum": [
+                        "auto",
+                        "cellbender",
+                        "soupx",
+                        "decontx",
+                        "none"
+                    ],
+                    "description": "Ambient RNA removal: auto (CellBender for 10x 3' and 5' captures with all barcodes, DecontX for Parse, none for Flex and for matrices without a raw matrix), cellbender, soupx, decontx or none.",
+                    "fa_icon": "fas fa-broom"
+                },
+                "cellbender_fpr": {
+                    "type": "number",
+                    "default": 0.01,
+                    "exclusiveMinimum": 0,
+                    "exclusiveMaximum": 1,
+                    "description": "CellBender's target false positive rate.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "cellbender_epochs": {
+                    "type": "integer",
+                    "default": 150,
+                    "minimum": 1,
+                    "description": "CellBender training epochs.",
+                    "fa_icon": "fas fa-redo"
+                },
+                "cellbender_use_called_cells": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Keep only the barcodes the aligner called as cells after CellBender (conservative cell calling).",
+                    "fa_icon": "fas fa-check"
+                },
+                "adt_isotype_pattern": {
+                    "type": "string",
+                    "default": "(?i)^isotype|^IgG.*ctrl",
+                    "description": "Regular expression for isotype-control antibodies, used by dsb normalisation of surface-protein counts.",
+                    "fa_icon": "fas fa-search"
+                }
+            }
+        },
+        "qc_options": {
+            "title": "Doublets and cell QC",
+            "type": "object",
+            "fa_icon": "fas fa-check-double",
+            "description": "Doublet calling per capture and the per-sample cell filters.",
+            "properties": {
+                "doublet_action": {
+                    "type": "string",
+                    "default": "filter",
+                    "enum": [
+                        "filter",
+                        "flag"
+                    ],
+                    "description": "What happens to consensus doublets: filter (removed before integration) or flag (kept and marked).",
+                    "fa_icon": "fas fa-clone"
+                },
+                "qc_nmads": {
+                    "type": "number",
+                    "default": 5.0,
+                    "exclusiveMinimum": 0,
+                    "description": "Median absolute deviations from the sample median beyond which a cell is an outlier in counts, genes or mitochondrial share.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "qc_min_genes": {
+                    "type": "integer",
+                    "default": 200,
+                    "minimum": 0,
+                    "description": "Minimum genes detected per cell.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "qc_min_counts": {
+                    "type": "integer",
+                    "default": 500,
+                    "minimum": 0,
+                    "description": "Minimum UMI counts per cell.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "qc_max_mito": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Maximum percent mitochondrial counts per cell; empty means the assay preset (20 for scrna, 2 for snrna).",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "qc_max_ribo": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Maximum percent ribosomal counts per cell; empty means the assay preset (no limit for scrna, 2 for snrna).",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "qc_max_hb": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Maximum percent haemoglobin counts per cell; empty means the assay preset (5 for scrna, 2 for snrna).",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "min_cells_per_sample": {
+                    "type": "integer",
+                    "default": 50,
+                    "minimum": 0,
+                    "description": "Samples with fewer cells left after QC are dropped from the cohort and listed as failed.",
+                    "fa_icon": "fas fa-users"
+                },
+                "qc_thresholds_json": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.json$",
+                    "description": "JSON file of per-sample QC thresholds that replace the run-wide values for the samples it names.",
+                    "fa_icon": "far fa-file-code"
+                }
+            }
+        },
+        "integration_options": {
+            "title": "Integration and clustering",
+            "type": "object",
+            "fa_icon": "fas fa-object-group",
+            "description": "Variable genes, integration of the samples, and clustering.",
+            "properties": {
+                "integration_methods": {
+                    "type": "string",
+                    "default": "unintegrated,harmony,scvi,scanvi",
+                    "pattern": "^(unintegrated|harmony|scvi|scanvi|totalvi|seurat_rpca|combat)(,(unintegrated|harmony|scvi|scanvi|totalvi|seurat_rpca|combat))*$",
+                    "description": "Comma-separated integration methods to compute, from unintegrated, harmony, scvi, scanvi, totalvi, seurat_rpca and combat. totalvi is added when surface-protein data exists.",
+                    "fa_icon": "fas fa-layer-group"
+                },
+                "integration_primary": {
+                    "type": "string",
+                    "default": "auto_default",
+                    "description": "Integration used for the clusters and the UMAP: auto_default (totalvi with surface proteins, otherwise scvi), auto_scib (the best scib-metrics score) or a method name.",
+                    "fa_icon": "fas fa-star"
+                },
+                "integration_batch_col": {
+                    "type": "string",
+                    "description": "Cell annotation column treated as the batch during integration; empty means --batch_col if set, otherwise sample.",
+                    "fa_icon": "fas fa-layer-group"
+                },
+                "n_top_hvgs": {
+                    "type": "integer",
+                    "default": 3000,
+                    "minimum": 1,
+                    "description": "Number of highly variable genes selected across the samples.",
+                    "fa_icon": "fas fa-sort-amount-down"
+                },
+                "exclude_exogenous_hvg": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Keep exogenous features (transgenes, reporters) out of the highly variable genes.",
+                    "fa_icon": "fas fa-ban"
+                },
+                "exclude_cc_mito_hvg": {
+                    "type": "boolean",
+                    "description": "Keep cell-cycle, mitochondrial and ribosomal genes out of the highly variable genes.",
+                    "fa_icon": "fas fa-ban"
+                },
+                "combat_max_cells": {
+                    "type": "integer",
+                    "default": 100000,
+                    "minimum": 1,
+                    "description": "ComBat is skipped above this number of cells.",
+                    "fa_icon": "fas fa-compress"
+                },
+                "scib_max_cells": {
+                    "type": "integer",
+                    "default": 50000,
+                    "minimum": 1,
+                    "description": "Integration metrics are computed on a seeded subsample of at most this many cells, stratified by sample and cluster.",
+                    "fa_icon": "fas fa-compress"
+                },
+                "cluster_resolutions": {
+                    "type": "string",
+                    "default": "0.3,0.5,0.8,1.0",
+                    "pattern": "^[0-9]+(\\.[0-9]+)?(,[0-9]+(\\.[0-9]+)?)*$",
+                    "description": "Comma-separated Leiden clustering resolutions.",
+                    "fa_icon": "fas fa-project-diagram"
+                },
+                "primary_resolution": {
+                    "type": "number",
+                    "default": 0.5,
+                    "exclusiveMinimum": 0,
+                    "description": "Leiden resolution whose clusters are the primary clusters.",
+                    "fa_icon": "fas fa-project-diagram"
+                },
+                "skip_integration": {
+                    "type": "boolean",
+                    "description": "Do not integrate again: with --input_h5ad, use the embeddings already in the file.",
+                    "fa_icon": "fas fa-fast-forward"
+                }
+            }
+        },
+        "annotation_options": {
+            "title": "Annotation",
+            "type": "object",
+            "fa_icon": "fas fa-tags",
+            "description": "Cell-type annotation. Each reference resolves from its parameter, then the --sc_atlas entry, then the site's entry <species>_<tissue_type>; an annotator whose reference resolves to nothing does not run.",
+            "properties": {
+                "sc_atlas": {
+                    "type": "string",
+                    "description": "Key of an atlas entry in the site configuration (params.sc_atlases) whose annotation references this run uses.",
+                    "fa_icon": "fas fa-book"
+                },
+                "tissue_type": {
+                    "type": "string",
+                    "default": "general",
+                    "enum": [
+                        "general",
+                        "immune",
+                        "brain"
+                    ],
+                    "description": "Tissue of the samples: general, immune or brain. With the species it selects the site's default annotation references (entry <species>_<tissue_type>) and which annotators run.",
+                    "fa_icon": "fas fa-lungs"
+                },
+                "celltypist_model": {
+                    "type": "string",
+                    "description": "CellTypist model files (.pkl), one or several separated by commas. No model is built into the pipeline: empty means the models of the atlas entry, if any.",
+                    "fa_icon": "fas fa-brain"
+                },
+                "singler_ref": {
+                    "type": "string",
+                    "description": "SingleR reference files (.rds, a SummarizedExperiment with label.main and label.fine), one or several separated by commas. Empty means the references of the atlas entry, if any.",
+                    "fa_icon": "fas fa-book-medical"
+                },
+                "azimuth_ref": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "exists": true,
+                    "description": "Azimuth reference folder. Empty means the reference of the atlas entry, if any.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "popv_ref": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "exists": true,
+                    "description": "popV reference folder. Empty means the reference of the atlas entry, if any.",
+                    "fa_icon": "fas fa-folder"
+                },
+                "popv_ontology": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "exists": true,
+                    "description": "Folder with popV's three Cell Ontology files, used with every popV reference. Usually set by the site configuration; nothing is downloaded.",
+                    "fa_icon": "fas fa-sitemap"
+                },
+                "popv_mode": {
+                    "type": "string",
+                    "default": "fast",
+                    "enum": [
+                        "fast",
+                        "inference"
+                    ],
+                    "description": "popV prediction mode: fast runs the methods that need no rebuild over the reference; inference runs all of them and is far slower and needs much more memory.",
+                    "fa_icon": "fas fa-tachometer-alt"
+                },
+                "annotation_col": {
+                    "type": "string",
+                    "default": "cell_type_consensus",
+                    "description": "Cell annotation column that defines the cell types for composition, pseudobulk, communication and subsets.",
+                    "fa_icon": "fas fa-columns"
+                }
+            }
+        },
+        "composition_pseudobulk_options": {
+            "title": "Composition and pseudobulk",
+            "type": "object",
+            "fa_icon": "fas fa-chart-bar",
+            "description": "Cell-type composition tests and pseudobulk differential expression; they run when --metadata and --contrasts are given.",
+            "properties": {
+                "comp_min_replicates": {
+                    "type": "integer",
+                    "default": 2,
+                    "minimum": 1,
+                    "description": "Minimum samples per group for composition tests: propeller needs this many, sccomp at least 3 and this many.",
+                    "fa_icon": "fas fa-users"
+                },
+                "pb_min_cells": {
+                    "type": "integer",
+                    "default": 10,
+                    "minimum": 1,
+                    "description": "A sample contributes to a cell type's pseudobulk only with at least this many cells of that type.",
+                    "fa_icon": "fas fa-users"
+                },
+                "batch_col": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                    "description": "Metadata column added to the pseudobulk design as a batch term (~ batch + variable).",
+                    "help_text": "Treated as a categorical factor whatever its values look like.",
+                    "fa_icon": "fas fa-layer-group"
+                },
+                "de_min_replicates": {
+                    "type": "integer",
+                    "default": 2,
+                    "minimum": 1,
+                    "description": "Minimum samples in the reference and target groups of a contrast for a cell type to be tested.",
+                    "fa_icon": "fas fa-users"
+                },
+                "de_alpha": {
+                    "type": "number",
+                    "default": 0.05,
+                    "exclusiveMinimum": 0,
+                    "exclusiveMaximum": 1,
+                    "description": "Adjusted p-value cut-off for differentially expressed genes and enriched gene sets.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "de_lfc": {
+                    "type": "number",
+                    "default": 0.0,
+                    "minimum": 0,
+                    "description": "Minimum absolute log2 fold change for a gene to count as differentially expressed; 0 means no fold-change cut-off.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "de_shrink": {
+                    "type": "string",
+                    "default": "ashr",
+                    "enum": [
+                        "ashr",
+                        "apeglm",
+                        "none"
+                    ],
+                    "description": "Log2 fold-change shrinkage method.",
+                    "fa_icon": "fas fa-compress-arrows-alt"
+                },
+                "de_sf_type": {
+                    "type": "string",
+                    "default": "poscounts",
+                    "enum": [
+                        "ratio",
+                        "poscounts"
+                    ],
+                    "description": "DESeq2 size-factor type: poscounts or median of ratios (ratio).",
+                    "fa_icon": "fas fa-balance-scale"
+                },
+                "pathway_dbs": {
+                    "type": "string",
+                    "default": "hallmark,c2,kegg,reactome,go_bp,go_mf,go_cc",
+                    "pattern": "^[a-z0-9_]{1,64}(,[a-z0-9_]{1,64})*$",
+                    "description": "Comma-separated gene-set database keys for pathway enrichment, each matching ^[a-z0-9_]{1,64}$, no spaces.",
+                    "fa_icon": "fas fa-database"
+                },
+                "pathway_gmt": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "GMT file of extra gene sets for pathway enrichment.",
+                    "fa_icon": "fas fa-file"
+                },
+                "pathway_ora_min_degs": {
+                    "type": "integer",
+                    "default": 25,
+                    "minimum": 0,
+                    "description": "Minimum differentially expressed genes in a database's gene sets for over-representation analysis to run on that contrast, database and direction; 0 disables the rule.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "genes_of_interest": {
+                    "type": "string",
+                    "description": "Genes to plot: a comma-separated list or a file with one gene per line.",
+                    "fa_icon": "fas fa-search"
+                },
+                "run_gsva": {
+                    "type": "boolean",
+                    "description": "Run GSVA on the pseudobulk expression.",
+                    "fa_icon": "fas fa-th"
+                },
+                "run_string_ppi": {
+                    "type": "boolean",
+                    "description": "Run the STRING protein interaction network of the top differentially expressed genes.",
+                    "fa_icon": "fas fa-project-diagram"
+                },
+                "run_pb_wgcna": {
+                    "type": "boolean",
+                    "description": "Run WGCNA co-expression analysis on the pseudobulk expression.",
+                    "fa_icon": "fas fa-network-wired"
+                }
+            }
+        },
+        "downstream_options": {
+            "title": "Downstream modules",
+            "type": "object",
+            "fa_icon": "fas fa-puzzle-piece",
+            "description": "Switches for the analyses that follow annotation.",
+            "properties": {
+                "run_programs": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Score transcription-factor activity (CollecTRI) and signalling pathways (PROGENy) per cell.",
+                    "fa_icon": "fas fa-cogs"
+                },
+                "score_hallmark": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Score the MSigDB hallmark gene sets per cell.",
+                    "fa_icon": "fas fa-star"
+                },
+                "module_gmt": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "GMT file of gene modules to score per cell.",
+                    "fa_icon": "fas fa-file"
+                },
+                "module_genes": {
+                    "type": "string",
+                    "description": "Gene module to score per cell: a comma-separated list or a file with one gene per line.",
+                    "fa_icon": "fas fa-list"
+                },
+                "run_ccc": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Infer cell-cell communication with LIANA+ when two or more cell types exist.",
+                    "fa_icon": "fas fa-comments"
+                },
+                "run_velocity": {
+                    "type": "boolean",
+                    "description": "Compute RNA velocity and cell fates (scVelo and CellRank); 10x Flex captures are skipped.",
+                    "fa_icon": "fas fa-tachometer-alt"
+                },
+                "trajectory_methods": {
+                    "type": "string",
+                    "default": "none",
+                    "enum": [
+                        "none",
+                        "monocle3",
+                        "slingshot",
+                        "both"
+                    ],
+                    "description": "Pseudotime methods to run: none, monocle3, slingshot or both.",
+                    "fa_icon": "fas fa-route"
+                },
+                "trajectory_root": {
+                    "type": "string",
+                    "description": "Cluster or cell type where pseudotime starts; empty means the root is estimated.",
+                    "fa_icon": "fas fa-seedling"
+                },
+                "run_cnv": {
+                    "type": "boolean",
+                    "description": "Infer copy-number variation from expression (infercnvpy); needs genomic coordinates of the genes.",
+                    "fa_icon": "fas fa-chart-area"
+                },
+                "cnv_ref_groups": {
+                    "type": "string",
+                    "description": "Comma-separated cell types treated as normal cells for copy-number inference; empty means the average of all cells.",
+                    "fa_icon": "fas fa-users"
+                },
+                "run_dandelion": {
+                    "type": "boolean",
+                    "description": "Re-annotate B-cell receptors with Dandelion (somatic hypermutation, isotype switching).",
+                    "fa_icon": "fas fa-dna"
+                }
+            }
+        },
+        "publishing_options": {
+            "title": "Publishing and determinism",
+            "type": "object",
+            "fa_icon": "fas fa-save",
+            "description": "What is published beyond the default folders, the random seed and the GPU switch.",
+            "properties": {
+                "seed": {
+                    "type": "integer",
+                    "default": 42,
+                    "minimum": 0,
+                    "description": "Random seed of every step that uses randomness.",
+                    "fa_icon": "fas fa-dice"
+                },
+                "use_gpu": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Run GPU-capable steps on a GPU. With false they run their CPU path and request no GPU; with true a step that sees no GPU stops.",
+                    "fa_icon": "fas fa-microchip"
+                },
+                "save_bam": {
+                    "type": "boolean",
+                    "description": "Publish the aligners' BAM files to <outdir>/alignments/.",
+                    "fa_icon": "fas fa-save"
+                },
+                "save_align_intermeds": {
+                    "type": "boolean",
+                    "description": "Publish the aligners' raw and filtered matrices per capture to <outdir>/align_matrices/.",
+                    "fa_icon": "fas fa-save"
+                },
+                "save_qc_files": {
+                    "type": "boolean",
+                    "description": "Publish the read QC files (fastqc/, kraken2/, bracken/).",
+                    "fa_icon": "fas fa-save"
+                },
                 "multiqc_title": {
                     "type": "string",
-                    "description": "MultiQC report title. Printed as page header, used for filename if not otherwise specified.",
+                    "description": "MultiQC report title. Printed as page header.",
                     "fa_icon": "fas fa-file-signature"
+                },
+                "multiqc_logo": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Logo for the MultiQC report. It replaces the MaGIC logo in the light and the dark colour mode.",
+                    "fa_icon": "fas fa-image"
+                },
+                "multiqc_config": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Extra MultiQC config file, added to the pipeline's built-in one.",
+                    "fa_icon": "fas fa-cog"
                 }
             }
         },
@@ -55,7 +872,14 @@
                     "description": "Method used to save pipeline results to output directory.",
                     "help_text": "The Nextflow `publishDir` option specifies which intermediate files should be saved to the output directory. This option tells the pipeline what method should be used to move these files. See [Nextflow docs](https://www.nextflow.io/docs/latest/process.html#publishdir) for details.",
                     "fa_icon": "fas fa-copy",
-                    "enum": ["symlink", "rellink", "link", "copy", "copyNoFollow", "move"],
+                    "enum": [
+                        "symlink",
+                        "rellink",
+                        "link",
+                        "copy",
+                        "copyNoFollow",
+                        "move"
+                    ],
                     "hidden": true
                 },
                 "max_multiqc_email_size": {
@@ -70,19 +894,6 @@
                     "type": "boolean",
                     "description": "Do not use coloured log outputs.",
                     "fa_icon": "fas fa-palette",
-                    "hidden": true
-                },
-                "multiqc_config": {
-                    "type": "string",
-                    "format": "file-path",
-                    "description": "Custom config file to supply to MultiQC.",
-                    "fa_icon": "fas fa-cog",
-                    "hidden": true
-                },
-                "multiqc_logo": {
-                    "type": "string",
-                    "description": "Custom logo file to supply to MultiQC. File name must also be set in the MultiQC config file",
-                    "fa_icon": "fas fa-image",
                     "hidden": true
                 },
                 "validate_params": {
@@ -106,7 +917,10 @@
                     "hidden": true
                 },
                 "help": {
-                    "type": ["boolean", "string"],
+                    "type": [
+                        "boolean",
+                        "string"
+                    ],
                     "description": "Display the help message."
                 },
                 "help_full": {
@@ -123,6 +937,36 @@
     "allOf": [
         {
             "$ref": "#/$defs/input_output_options"
+        },
+        {
+            "$ref": "#/$defs/assay_options"
+        },
+        {
+            "$ref": "#/$defs/reference_options"
+        },
+        {
+            "$ref": "#/$defs/contaminant_options"
+        },
+        {
+            "$ref": "#/$defs/ambient_adt_options"
+        },
+        {
+            "$ref": "#/$defs/qc_options"
+        },
+        {
+            "$ref": "#/$defs/integration_options"
+        },
+        {
+            "$ref": "#/$defs/annotation_options"
+        },
+        {
+            "$ref": "#/$defs/composition_pseudobulk_options"
+        },
+        {
+            "$ref": "#/$defs/downstream_options"
+        },
+        {
+            "$ref": "#/$defs/publishing_options"
         },
         {
             "$ref": "#/$defs/generic_options"

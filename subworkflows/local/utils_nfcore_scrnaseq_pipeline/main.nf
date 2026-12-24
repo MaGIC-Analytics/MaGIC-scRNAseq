@@ -9,9 +9,7 @@
 */
 
 include { UTILS_NFSCHEMA_PLUGIN     } from '../../nf-core/utils_nfschema_plugin'
-include { paramsSummaryMap          } from 'plugin/nf-schema'
 include { samplesheetToList         } from 'plugin/nf-schema'
-include { paramsHelp                } from 'plugin/nf-schema'
 include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NFCORE_PIPELINE     } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NEXTFLOW_PIPELINE   } from '../../nf-core/utils_nextflow_pipeline'
@@ -30,10 +28,10 @@ workflow PIPELINE_INITIALISATION {
     monochrome_logs   // boolean: Do not use coloured log outputs
     nextflow_cli_args //   array: List of positional nextflow CLI args
     outdir            //  string: The output directory where the results will be saved
-    input             //  string: Path to input samplesheet
     help              // boolean: Display help message and exit
     help_full         // boolean: Show the full help message
     show_hidden       // boolean: Show hidden parameters in the help message
+    pipeline_params   //     map: params, for the input tables and the start-up checks
 
     main:
 
@@ -82,32 +80,18 @@ workflow PIPELINE_INITIALISATION {
     )
 
     //
-    // Create channel from input file provided through params.input
+    // Read every input table (nf-schema validates each against its schema), normalise the
+    // --input rows and run every start-up check synchronously, so that a wrong run stops
+    // before any task starts. One message lists every problem found.
     //
-
-    channel
-        .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
-        .map {
-            meta, fastq_1, fastq_2 ->
-                if (!fastq_2) {
-                    return [ meta.id, meta + [ single_end:true ], [ fastq_1 ] ]
-                } else {
-                    return [ meta.id, meta + [ single_end:false ], [ fastq_1, fastq_2 ] ]
-                }
-        }
-        .groupTuple()
-        .map { samplesheet ->
-            validateInputSamplesheet(samplesheet)
-        }
-        .map {
-            meta, fastqs ->
-                return [ meta, fastqs.flatten() ]
-        }
-        .set { ch_samplesheet }
+    def tables  = readInputTables(pipeline_params)
+    def startup = validateStartup(pipeline_params, tables)
 
     emit:
-    samplesheet = ch_samplesheet
-    versions    = ch_versions
+    captures = channel.fromList(startup.captures) // [ capture_meta, [ library, ... ] ]
+    matrices = channel.fromList(startup.matrices) // [ capture_meta, matrix_row ]
+    h5ad     = channel.fromList(startup.h5ad)     // [ meta, h5ad, vdj_h5mu | [], prot_h5ad | [] ]
+    versions = ch_versions
 }
 
 /*
@@ -124,7 +108,7 @@ workflow PIPELINE_COMPLETION {
     main:
 
     //
-    // Completion email and summary
+    // Completion summary
     //
     workflow.onComplete {
 
@@ -139,84 +123,971 @@ workflow PIPELINE_COMPLETION {
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    FUNCTIONS
+    FUNCTIONS: values and text
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
 //
-// Validate channels from input samplesheet
+// A table cell or parameter as trimmed text; an empty cell (nf-schema gives []), an empty
+// string or null is null
 //
-def validateInputSamplesheet(input) {
-    def (metas, fastqs) = input[1..2]
+def textValue(value) {
+    if (value == null || (value instanceof List && value.isEmpty())) {
+        return null
+    }
+    def text = value.toString().trim()
+    return text ? text : null
+}
 
-    // Check that multiple runs of the same sample are of the same datatype i.e. single-end / paired-end
-    def endedness_ok = metas.collect{ meta -> meta.single_end }.unique().size == 1
-    if (!endedness_ok) {
-        error("Please check input samplesheet -> Multiple runs of a sample must be of the same datatype i.e. single-end or paired-end: ${metas[0].id}")
+//
+// Names are data: every value that reaches a message passes a character allow-list (other
+// characters become '?') and a length cap
+//
+def printable(value, allowed, max_length) {
+    def text = value == null ? '' : value.toString()
+    def clean = text.collect { ch -> ch ==~ allowed ? ch : '?' }.join('')
+    return clean.length() > max_length ? clean.substring(0, max_length) + '...' : clean
+}
+
+def idText(value) {
+    return printable(value, /[A-Za-z0-9_.-]/, 128)
+}
+
+def pathText(value) {
+    return printable(value, /[A-Za-z0-9_.\/:+=@,~-]/, 256)
+}
+
+def barcodeText(value) {
+    return printable(value, /[A-Za-z0-9_.:,+-]/, 64)
+}
+
+//
+// A value with a URL scheme (https://, s3://, ...) is left to Nextflow, so a start never
+// depends on the network
+//
+def isUrl(value) {
+    return value != null && value.toString() ==~ /^[A-Za-z][A-Za-z0-9+.-]*:\/\/.*/
+}
+
+//
+// A comma-separated list of paths or names as a list of trimmed, non-empty values
+//
+def splitList(value) {
+    def text = textValue(value)
+    return text ? text.tokenize(',').collect { item -> item.trim() }.findAll { item -> item } : []
+}
+
+//
+// True when a local path exists; a URL counts as existing
+//
+def pathExists(value) {
+    return isUrl(value) || file(value.toString()).exists()
+}
+
+//
+// The key by which two FASTQ paths are compared: the absolute, normalised local path, or
+// the URL as written
+//
+def pathKey(value) {
+    if (isUrl(value)) {
+        return value.toString()
+    }
+    return file(value.toString()).toAbsolutePath().normalize().toString()
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS: vocabularies
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+//
+// Sample-name endings that set the modality when the modality is auto. Matched exactly and
+// in lowercase; parse_wt has none.
+//
+def modalitySuffixes() {
+    return [ gex: '_gex', csp: '_csp', hto: '_hto', vdj_t: '_vdjt', vdj_b: '_vdjb' ]
+}
+
+//
+// The 10x chemistries that name their version. STARsolo takes its barcode whitelist and
+// UMI length from them, so it accepts no other value.
+//
+def versioned10xChemistries() {
+    return [ '10x_3p_v2', '10x_3p_v3', '10x_3p_v4', '10x_5p_v2', '10x_5p_v3' ]
+}
+
+//
+// 3' gene-expression chemistries: Cell Ranger runs V(D)J only beside 5' or Flex
+//
+def threePrimeChemistries() {
+    return [ '10x_3p', '10x_3p_v2', '10x_3p_v3', '10x_3p_v4' ]
+}
+
+def parseChemistries() {
+    return [ 'parse_v1', 'parse_v2', 'parse_v3', 'parse_v4' ]
+}
+
+//
+// The enum of one column of a samplesheet schema (assets/schema_*.json)
+//
+def schemaEnum(schema_path, column) {
+    def schema = new groovy.json.JsonSlurper().parseText(file(schema_path.toString()).text)
+    return schema.items.properties[column].get('enum')
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS: input normalisation (--input), in the order they apply
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+//
+// 1. Modality. auto takes the modality from the sample-name ending (_gex, _csp, _hto, _vdjt,
+// _vdjb). Without an ending, auto is parse_wt when the row's written chemistry is a Parse value
+// or the run's aligner is split-pipe, and gex otherwise. A modality written in the table wins
+// over the ending.
+//
+def resolveModality(sample, modality, chemistry, aligner) {
+    def written = textValue(modality) ?: 'auto'
+    if (written != 'auto') {
+        return written
+    }
+    def name = textValue(sample) ?: ''
+    def match = modalitySuffixes().find { _mod, suffix -> name.endsWith(suffix) }
+    if (match) {
+        return match.key
+    }
+    def parse = (textValue(chemistry) ?: '').startsWith('parse_') || textValue(aligner) == 'splitpipe'
+    return parse ? 'parse_wt' : 'gex'
+}
+
+//
+// 2. Canonical sample ID. The ending of the resolved modality is removed, for auto and for a
+// written modality alike. Returns [ canonical, problem ]: the ending of another modality is not
+// removed and is a problem, as is a name that is nothing but an ending.
+//
+def canonicalSample(sample, modality) {
+    def name = textValue(sample) ?: ''
+    def own = modalitySuffixes().get(modality)
+    if (own && name == own) {
+        return [ name, "is only the name ending '${own}' of modality ${modality}, which leaves no sample ID" ]
+    }
+    if (own && name.endsWith(own)) {
+        return [ name.substring(0, name.length() - own.length()), null ]
+    }
+    def other = modalitySuffixes().find { mod, suffix -> mod != modality && name.endsWith(suffix) }
+    if (other) {
+        return [ name, "ends in '${other.value}', the name ending of modality ${other.key}, but its modality is ${modality}: rename the library or correct its modality" ]
+    }
+    return [ name, null ]
+}
+
+//
+// 3. Chemistry. auto means 10x_flex when --flex_probe_set or --custom_probes_csv is given as
+// a parameter, and is otherwise left to Cell Ranger's detection.
+//
+def resolveChemistry(chemistry, flex_given) {
+    def written = textValue(chemistry) ?: 'auto'
+    return written == 'auto' && flex_given ? '10x_flex' : written
+}
+
+//
+// The aligner of a capture: the --aligner value, or with auto split-pipe for a Parse
+// chemistry and Cell Ranger for every other
+//
+def resolveAligner(aligner, chemistry) {
+    def chosen = textValue(aligner) ?: 'auto'
+    if (chosen != 'auto') {
+        return chosen
+    }
+    return (textValue(chemistry) ?: '').startsWith('parse_') ? 'splitpipe' : 'cellranger'
+}
+
+//
+// 5. The capture ID: the canonical sample (with --sample_map, the pool), or
+// <sample>__<capture> when the capture column is filled
+//
+def captureId(sample, capture) {
+    def cap = textValue(capture)
+    return cap ? "${sample}__${cap}".toString() : sample.toString()
+}
+
+//
+// The pool type of each pool_id of --sample_map (its demux_type). Returns [ types, problems ]:
+// a pool whose rows name more than one demux_type is a problem.
+//
+def samplemapPoolTypes(sample_map_rows) {
+    def types = [:]
+    def problems = []
+    (sample_map_rows ?: []).groupBy { row -> textValue(row.pool_id) }.each { pool, rows ->
+        def kinds = rows.collect { row -> textValue(row.demux_type) }.unique()
+        if (kinds.size() > 1) {
+            problems << "--sample_map: pool '${idText(pool)}' has rows of more than one demux_type (${kinds.collect { k -> idText(k) }.join(', ')}); a pool is split one way"
+        }
+        types[pool] = kinds[0]
+    }
+    return [ types, problems ]
+}
+
+//
+// The --input rows normalised: rules 1 to 5 in order (modality, canonical sample, chemistry,
+// lanes, captures). Each row is a map with the columns of assets/schema_input.json and its
+// 1-based row number under the key 'row'. Returns
+//   [ captures: [ [ capture_meta, [ library, ... ] ], ... ], problems: [ text, ... ] ]
+// in order of first appearance. capture_meta is [ id, chemistry, aligner, pool_type ] and
+// never changes after this point. A library is
+//   [ sample, modality, chemistry, feature_ref, capture, lanes: [ [ row, fastq_1, fastq_2 ], ... ] ]
+// with feature_ref the library's own cell, or for csp and hto libraries --feature_ref.
+//
+def normaliseInputRows(rows, pipeline_params, pool_types) {
+    def flex_given = (textValue(pipeline_params.flex_probe_set) || textValue(pipeline_params.custom_probes_csv)) ? true : false
+    def problems = []
+
+    // Rules 1 to 3, row by row
+    def resolved = (rows ?: []).collect { row ->
+        def sample   = textValue(row.sample)
+        def modality = resolveModality(sample, row.modality, row.chemistry, pipeline_params.aligner)
+        def canonical_and_problem = canonicalSample(sample, modality)
+        if (canonical_and_problem[1]) {
+            problems << "--input row ${row.row}: sample '${idText(sample)}' ${canonical_and_problem[1]}"
+        }
+        def capture = textValue(row.capture)
+        [
+            row        : row.row,
+            sample     : canonical_and_problem[0],
+            modality   : modality,
+            chemistry  : resolveChemistry(row.chemistry, flex_given),
+            feature_ref: textValue(row.feature_ref),
+            capture    : capture,
+            capture_id : captureId(canonical_and_problem[0], capture),
+            fastq_1    : row.fastq_1,
+            fastq_2    : row.fastq_2,
+        ]
     }
 
-    return [ metas[0], fastqs ]
-}
-//
-// Generate methods description for MultiQC
-//
-def toolCitationText() {
-    // TODO nf-core: Optionally add in-text citation tools to this list.
-    // Can use ternary operators to dynamically construct based conditions, e.g. params["run_xyz"] ? "Tool (Foo et al. 2023)" : "",
-    // Uncomment function in methodsDescriptionText to render in MultiQC report
-    def citation_text = [
-            "Tools used in the workflow included:",
-            "MultiQC (Ewels et al. 2016)",
-            "."
-        ].join(' ').trim()
-
-    return citation_text
-}
-
-def toolBibliographyText() {
-    // TODO nf-core: Optionally add bibliographic entries to this list.
-    // Can use ternary operators to dynamically construct based conditions, e.g. params["run_xyz"] ? "<li>Author (2023) Pub name, Journal, DOI</li>" : "",
-    // Uncomment function in methodsDescriptionText to render in MultiQC report
-    def reference_text = [
-            "<li>Ewels, P., Magnusson, M., Lundin, S., & Käller, M. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. Bioinformatics , 32(19), 3047–3048. doi: /10.1093/bioinformatics/btw354</li>"
-        ].join(' ').trim()
-
-    return reference_text
-}
-
-def methodsDescriptionText(mqc_methods_yaml) {
-    // Convert  to a named map so can be used as with familiar NXF ${workflow} variable syntax in the MultiQC YML file
-    def meta = [:]
-    meta.workflow = workflow.toMap()
-    meta["manifest_map"] = workflow.manifest.toMap()
-
-    // Pipeline DOI
-    if (meta.manifest_map.doi) {
-        // Using a loop to handle multiple DOIs
-        // Removing `https://doi.org/` to handle pipelines using DOIs vs DOI resolvers
-        // Removing ` ` since the manifest.doi is a string and not a proper list
-        def temp_doi_ref = ""
-        def manifest_doi = meta.manifest_map.doi.tokenize(",")
-        manifest_doi.each { doi_ref ->
-            temp_doi_ref += "(doi: <a href=\'https://doi.org/${doi_ref.replace("https://doi.org/", "").replace(" ", "")}\'>${doi_ref.replace("https://doi.org/", "").replace(" ", "")}</a>), "
+    // Rule 4: rows with the same canonical sample, modality and capture are the lanes of one
+    // library; they must agree in chemistry and in feature_ref
+    def libraries = resolved.groupBy { r -> [ r.sample, r.modality, r.capture ] }
+    libraries.each { key, lanes ->
+        def where = "sample '${idText(key[0])}', modality ${key[1]}" + (key[2] ? ", capture '${idText(key[2])}'" : '')
+        def row_list = lanes.collect { lane -> lane.row }.join(', ')
+        def chemistries = lanes.collect { lane -> lane.chemistry }.unique()
+        if (chemistries.size() > 1) {
+            problems << "--input rows ${row_list}: the lanes of one library (${where}) disagree in chemistry (${chemistries.collect { c -> idText(c) }.join(', ')}); the lanes of a library have one chemistry"
         }
-        meta["doi_text"] = temp_doi_ref.substring(0, temp_doi_ref.length() - 2)
-    } else meta["doi_text"] = ""
-    meta["nodoi_text"] = meta.manifest_map.doi ? "" : "<li>If available, make sure to update the text to include the Zenodo DOI of version of the pipeline used. </li>"
+        def refs = lanes.collect { lane -> lane.feature_ref ?: '' }.unique()
+        if (refs.size() > 1) {
+            problems << "--input rows ${row_list}: the lanes of one library (${where}) disagree in feature_ref (${refs.collect { f -> f ? "'${pathText(f)}'" : 'empty' }.join(', ')}); the lanes of a library have one feature reference"
+        }
+    }
 
-    // Tool references
-    meta["tool_citations"] = ""
-    meta["tool_bibliography"] = ""
+    // Rule 5: captures, with an ID of at most 64 characters
+    def captures = resolved.groupBy { r -> r.capture_id }.collect { capture_id, capture_rows ->
+        if (capture_id.length() > 64) {
+            problems << "--input rows ${capture_rows.collect { r -> r.row }.unique().join(', ')}: the capture ID '${idText(capture_id)}' (<sample>__<capture>) is ${capture_id.length()} characters; at most 64 are allowed"
+        }
+        def libs = capture_rows.groupBy { r -> [ r.sample, r.modality, r.capture ] }.collect { _key, lanes ->
+            def first = lanes[0]
+            [
+                sample     : first.sample,
+                modality   : first.modality,
+                chemistry  : first.chemistry,
+                feature_ref: first.feature_ref ?: (first.modality in [ 'csp', 'hto' ] ? textValue(pipeline_params.feature_ref) : null),
+                capture    : first.capture,
+                lanes      : lanes.collect { lane -> [ row: lane.row, fastq_1: lane.fastq_1, fastq_2: lane.fastq_2 ] },
+            ]
+        }
+        // The capture's chemistry is that of its gene-expression library (gex or parse_wt);
+        // a capture without one takes the chemistry of its first library
+        def expression = libs.find { lib -> lib.modality in [ 'gex', 'parse_wt' ] } ?: libs[0]
+        def capture_meta = [
+            id       : capture_id,
+            chemistry: expression.chemistry,
+            aligner  : resolveAligner(pipeline_params.aligner, expression.chemistry),
+            pool_type: pool_types.get(capture_rows[0].sample) ?: 'none',
+        ]
+        [ capture_meta, libs ]
+    }
+    return [ captures: captures, problems: problems ]
+}
 
-    // TODO nf-core: Only uncomment below if logic in toolCitationText/toolBibliographyText has been filled!
-    // meta["tool_citations"] = toolCitationText().replaceAll(", \\.", ".").replaceAll("\\. \\.", ".").replaceAll(", \\.", ".")
-    // meta["tool_bibliography"] = toolBibliographyText()
+//
+// The --input_matrices rows as [ capture_meta, row ]: one capture per row, its ID the sample
+// (the pool with --sample_map), chemistry unknown when not given, aligner none
+//
+def normaliseMatrixRows(rows, pool_types) {
+    return (rows ?: []).collect { row ->
+        def sample = textValue(row.sample)
+        def meta = [
+            id       : sample,
+            chemistry: textValue(row.chemistry) ?: 'unknown',
+            aligner  : 'none',
+            pool_type: pool_types.get(sample) ?: 'none',
+        ]
+        def values = row.findAll { key, _value -> key != 'row' }.collectEntries { key, value ->
+            [ (key): value instanceof List && value.isEmpty() ? null : value ]
+        }
+        [ meta, values ]
+    }
+}
 
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS: references and site assets
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
 
-    def methods_text = mqc_methods_yaml.text
+//
+// Reference keys that a params.genomes entry may define
+//
+def referenceKeys() {
+    return [
+        'fasta', 'gtf', 'cellranger_index', 'cellranger_vdj_index', 'star_index',
+        'splitpipe_index', 'flex_probe_set', 'kraken_db'
+    ]
+}
 
-    def engine =  new groovy.text.SimpleTemplateEngine()
-    def description_html = engine.createTemplate(methods_text).make(meta)
+//
+// Resolve the reference keys: an explicitly set (non-null) parameter wins; otherwise the value
+// under params.genomes[params.genome]; otherwise null. Pure function of the map it is given.
+//
+def resolveReferences(pipeline_params) {
+    def genomes = pipeline_params.genomes instanceof Map ? pipeline_params.genomes : [:]
+    def genome  = textValue(pipeline_params.genome)
+    def entry   = genome && genomes.get(genome) instanceof Map ? genomes.get(genome) : [:]
+    return referenceKeys().collectEntries { key ->
+        def value = textValue(pipeline_params.get(key))
+        if (value == null && !(entry.get(key) instanceof Map)) {
+            value = textValue(entry.get(key))
+        }
+        [ (key): value ]
+    }
+}
 
-    return description_html.toString()
+//
+// The species of the run: --species if given, else the species of the --genome entry, else
+// nothing. There is no default: every run needs the species (gene-name patterns of
+// mitochondrial and other genes, cell-cycle lists), and the start-up checks stop a run without one.
+//
+def resolveSpecies(pipeline_params) {
+    def explicit = textValue(pipeline_params.species)
+    if (explicit) {
+        return explicit
+    }
+    def genomes = pipeline_params.genomes instanceof Map ? pipeline_params.genomes : [:]
+    def genome  = textValue(pipeline_params.genome)
+    def entry   = genome && genomes.get(genome) instanceof Map ? genomes.get(genome) : [:]
+    return textValue(entry.get('species'))
+}
+
+//
+// Resolve an annotation asset (celltypist_model, singler_ref, azimuth_ref, popv_ref): the
+// parameter of that name if given; else the field of the --sc_atlas entry; else the field of the
+// entry <species>_<tissue_type>; else nothing. Returns [ value, source ] with source naming where
+// the value came from, or [ null, null ].
+//
+def resolveAsset(pipeline_params, key) {
+    def explicit = textValue(pipeline_params.get(key))
+    if (explicit) {
+        return [ explicit, "--${key}".toString() ]
+    }
+    def atlases = pipeline_params.sc_atlases instanceof Map ? pipeline_params.sc_atlases : [:]
+    def atlas = textValue(pipeline_params.sc_atlas)
+    def from_atlas = atlasEntryValue(atlases, atlas, key)
+    if (from_atlas) {
+        return [ from_atlas, "--sc_atlas ${atlas}".toString() ]
+    }
+    def default_entry = "${resolveSpecies(pipeline_params)}_${pipeline_params.tissue_type}".toString()
+    def from_default = atlasEntryValue(atlases, default_entry, key)
+    if (from_default) {
+        return [ from_default, "atlas entry ${default_entry}".toString() ]
+    }
+    return [ null, null ]
+}
+
+//
+// The field 'key' of the atlas entry 'name', or null
+//
+def atlasEntryValue(atlases, name, key) {
+    def entry = name ? atlases.get(name) : null
+    return entry instanceof Map ? textValue(entry.get(key)) : null
+}
+
+//
+// The STARsolo whitelist of a chemistry: --starsolo_whitelist if given; else the entry of the
+// chemistry in params.starsolo_whitelists; else nothing. Returns [ value, source ].
+//
+def resolveWhitelist(pipeline_params, chemistry) {
+    def explicit = textValue(pipeline_params.starsolo_whitelist)
+    if (explicit) {
+        return [ explicit, '--starsolo_whitelist' ]
+    }
+    def whitelists = pipeline_params.starsolo_whitelists instanceof Map ? pipeline_params.starsolo_whitelists : [:]
+    def value = textValue(whitelists.get(chemistry.toString()))
+    return value ? [ value, "starsolo_whitelists entry ${chemistry}".toString() ] : [ null, null ]
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS: input tables
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+//
+// Read a small CSV or TSV table (delimiter from the file extension) into a header list and
+// a list of row maps. Values are kept as strings: design variables are factors, never numbers.
+//
+def readTable(path) {
+    def table_file = file(path.toString(), checkIfExists: true)
+    def delimiter = table_file.name.toLowerCase().endsWith('.tsv') ? '\t' : ','
+    def lines = table_file.readLines().findAll { line -> line.trim() }
+    if (!lines) {
+        error("Table '${pathText(path)}' is empty")
+    }
+    def header = splitTableLine(lines[0], delimiter)
+    def rows = lines.drop(1).collect { line ->
+        def fields = splitTableLine(line, delimiter)
+        def row = [:]
+        header.eachWithIndex { column, idx -> row[column] = idx < fields.size() ? fields[idx] : '' }
+        row
+    }
+    return [ header: header, rows: rows ]
+}
+
+def splitTableLine(line, delimiter) {
+    return line
+        .split(java.util.regex.Pattern.quote(delimiter), -1)
+        .collect { field -> field.trim().replaceAll(/^"(.*)"$/, '$1') }
+}
+
+//
+// A samplesheet read and validated by nf-schema against assets/<schema_name>, as row maps keyed
+// by the schema's columns (in its order), with the 1-based row number under 'row'
+//
+def readSchemaTable(path, schema_name) {
+    def schema_path = "${projectDir}/assets/${schema_name}"
+    def schema = new groovy.json.JsonSlurper().parseText(file(schema_path).text)
+    def columns = schema.items.properties.keySet() as List
+    def rows = samplesheetToList(path.toString(), schema_path)
+    return rows.withIndex().collect { values, idx ->
+        def row = [ row: idx + 1 ]
+        def list = values instanceof List ? values : [ values ]
+        columns.eachWithIndex { column, i -> row[column] = i < list.size() ? list[i] : null }
+        row
+    }
+}
+
+//
+// Every input table of the run: the rows of --input, --input_matrices, --sample_map, --contrasts
+// and --subsets as maps, --metadata as header and rows (it has free covariate columns)
+//
+def readInputTables(pipeline_params) {
+    def tables = [:]
+    tables.input          = textValue(pipeline_params.input)          ? readSchemaTable(pipeline_params.input, 'schema_input.json')         : null
+    tables.input_matrices = textValue(pipeline_params.input_matrices) ? readSchemaTable(pipeline_params.input_matrices, 'schema_matrices.json') : null
+    tables.sample_map     = textValue(pipeline_params.sample_map)     ? readSchemaTable(pipeline_params.sample_map, 'schema_sample_map.json') : null
+    tables.contrasts      = textValue(pipeline_params.contrasts)      ? readSchemaTable(pipeline_params.contrasts, 'schema_contrasts.json')   : null
+    tables.subsets        = textValue(pipeline_params.subsets)        ? readSchemaTable(pipeline_params.subsets, 'schema_subsets.json')       : null
+    if (textValue(pipeline_params.metadata)) {
+        readSchemaTable(pipeline_params.metadata, 'schema_metadata.json')
+        tables.metadata = readTable(pipeline_params.metadata)
+    } else {
+        tables.metadata = null
+    }
+    return tables
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS: start-up checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+//
+// A design column must exist in the metadata and hold only values matching ^[A-Za-z0-9_.-]+$
+//
+def designColumnProblems(meta_table, column, source) {
+    if (!(column in meta_table.header)) {
+        return [ "'${idText(column)}' (${source}) is not a column of --metadata" ]
+    }
+    return meta_table.rows
+        .findAll { row -> !(row[column] ==~ /^[A-Za-z0-9_.-]+$/) }
+        .collect { row -> "Metadata column '${idText(column)}' is used in a design (${source}), but sample '${idText(row.sample)}' has the value '${idText(row[column])}', which does not match ^[A-Za-z0-9_.-]+\$" }
+}
+
+//
+// The MTX trios of a folder: the file-name prefixes before matrix.mtx, barcodes.tsv and
+// features.tsv (or genes.tsv), each gzipped or not, mapped to the files of each part
+//
+def mtxTrios(folder) {
+    def parts = [
+        matrix  : ~/^(.*)matrix\.mtx(\.gz)?$/,
+        barcodes: ~/^(.*)barcodes\.tsv(\.gz)?$/,
+        features: ~/^(.*)(features|genes)\.tsv(\.gz)?$/,
+    ]
+    def found = [:]
+    file(folder.toString()).listFiles().findAll { f -> !f.isDirectory() }.collect { f -> f.name }.sort().each { name ->
+        parts.each { part, pattern ->
+            def m = name =~ pattern
+            if (m.matches()) {
+                def prefix = m.group(1)
+                if (!found.containsKey(prefix)) {
+                    found[prefix] = [ matrix: [], barcodes: [], features: [] ]
+                }
+                found[prefix][part] << name
+            }
+        }
+    }
+    return found.findAll { _prefix, files -> files.values().every { names -> names } }
+}
+
+//
+// A 10x MTX folder holds exactly one trio (one prefix, one file per part); returns the problem
+// as text, or null. A value that is not a local folder (a URL, a file such as a feature table)
+// is left alone.
+//
+def mtxFolderProblem(value) {
+    def text = textValue(value)
+    if (!text || isUrl(text) || !file(text).isDirectory()) {
+        return null
+    }
+    def trios = mtxTrios(text)
+    if (trios.size() == 0) {
+        return "holds no MTX trio (matrix.mtx, barcodes.tsv and features.tsv or genes.tsv, gzipped or not, sharing one file-name prefix)"
+    }
+    if (trios.size() > 1) {
+        return "holds ${trios.size()} MTX trios (prefixes ${trios.keySet().collect { prefix -> prefix ? "'${idText(prefix)}'" : 'none' }.join(', ')}); an MTX folder holds exactly one"
+    }
+    def doubled = trios.values().toList()[0].findAll { _part, names -> names.size() > 1 }
+    if (doubled) {
+        return "holds more than one file for one part of its trio (${doubled.values().flatten().collect { n -> idText(n) }.join(', ')}); an MTX folder holds exactly one trio"
+    }
+    return null
+}
+
+//
+// The rows of a library, for messages: '1, 2'
+//
+def libraryRows(lib) {
+    return lib.lanes.collect { lane -> lane.row }.join(', ')
+}
+
+//
+// A library, for messages: sample, modality and capture
+//
+def libraryText(lib) {
+    return "sample '${idText(lib.sample)}', modality ${lib.modality}" + (lib.capture ? ", capture '${idText(lib.capture)}'" : '')
+}
+
+//
+// Every start-up check that nf-schema cannot express, on plain values, before any task is
+// submitted. 'tables' is what readInputTables() returns. Returns
+//   [ errors: [ text, ... ], warnings: [ text, ... ], captures, matrices, h5ad ]
+// where captures, matrices and h5ad are the items of the three entry channels. Pure apart from
+// the existence checks of local paths.
+//
+def startupProblems(pipeline_params, tables) {
+    def errors   = []
+    def warnings = []
+    def input_rows   = tables.input ?: []
+    def matrix_rows  = tables.input_matrices ?: []
+    def map_rows     = tables.sample_map ?: []
+    def fastq_mode   = textValue(pipeline_params.input) ? true : false
+    def matrix_mode  = textValue(pipeline_params.input_matrices) ? true : false
+    def h5ad_mode    = textValue(pipeline_params.input_h5ad) ? true : false
+
+    // ---- Entry mode: exactly one of the three inputs; the .h5ad sidecars need --input_h5ad
+    def entries = [ 'input', 'input_matrices', 'input_h5ad' ].findAll { key -> textValue(pipeline_params.get(key)) }
+    if (entries.size() != 1) {
+        errors << "Give exactly one of --input, --input_matrices and --input_h5ad (given: ${entries ? entries.collect { key -> "--${key}" }.join(', ') : 'none'})"
+    }
+    [ 'input_vdj_h5mu', 'input_prot_h5ad' ].each { key ->
+        if (textValue(pipeline_params.get(key)) && !h5ad_mode) {
+            errors << "--${key} belongs to an .h5ad run: it is used only with --input_h5ad"
+        }
+    }
+
+    // ---- IDs of the run
+    def analysis_id = textValue(pipeline_params.analysis_id) ?: ''
+    if (analysis_id.length() > 40) {
+        errors << "--analysis_id '${idText(analysis_id)}' is ${analysis_id.length()} characters; at most 40 are allowed (cell-type and subset IDs are appended to it)"
+    }
+    if (analysis_id.contains('__')) {
+        errors << "--analysis_id '${idText(analysis_id)}' contains '__', which joins IDs and is not allowed inside one"
+    }
+
+    // ---- The sample map's pools
+    def pool_types_and_problems = samplemapPoolTypes(map_rows)
+    def pool_types = pool_types_and_problems[0]
+    errors.addAll(pool_types_and_problems[1])
+
+    // ---- Normalisation of --input (rules 1 to 5)
+    def normalised = normaliseInputRows(input_rows, pipeline_params, pool_types)
+    errors.addAll(normalised.problems)
+    def normalisation_clean = normalised.problems.isEmpty()
+    def captures = normalised.captures
+    def matrices = normaliseMatrixRows(matrix_rows, pool_types)
+
+    // ---- Reserved delimiter '__' inside IDs (the schemas check it too)
+    input_rows.each { row ->
+        if ((textValue(row.sample) ?: '').contains('__')) {
+            errors << "--input row ${row.row}: sample '${idText(row.sample)}' contains '__', which joins IDs and is not allowed inside one"
+        }
+        if ((textValue(row.capture) ?: '').contains('__')) {
+            errors << "--input row ${row.row}: capture '${idText(row.capture)}' contains '__', which joins IDs and is not allowed inside one"
+        }
+    }
+    matrix_rows.each { row ->
+        if ((textValue(row.sample) ?: '').contains('__')) {
+            errors << "--input_matrices row ${row.row}: sample '${idText(row.sample)}' contains '__', which joins IDs and is not allowed inside one"
+        }
+    }
+    map_rows.each { row ->
+        [ 'pool_id', 'sample' ].each { column ->
+            if ((textValue(row.get(column)) ?: '').contains('__')) {
+                errors << "--sample_map row ${row.row}: ${column} '${idText(row.get(column))}' contains '__', which joins IDs and is not allowed inside one"
+            }
+        }
+    }
+
+    // ---- FASTQ entry: libraries, chemistries, aligners, whitelists, feature references
+    def all_libraries = captures.collectMany { item -> item[1].collect { lib -> [ item[0], lib ] } }
+
+    // Feature reference: a cell only on csp and hto rows; --feature_ref only with such rows
+    input_rows.each { row ->
+        def modality = resolveModality(row.sample, row.modality, row.chemistry, pipeline_params.aligner)
+        if (textValue(row.feature_ref) && !(modality in [ 'csp', 'hto' ])) {
+            errors << "--input row ${row.row}: a feature_ref cell is allowed only on csp and hto rows; this row is ${modality}"
+        }
+    }
+    if (fastq_mode && textValue(pipeline_params.feature_ref) && !all_libraries.any { item -> item[1].modality in [ 'csp', 'hto' ] }) {
+        errors << "--feature_ref is given, but --input has no csp or hto library to use it"
+    }
+
+    // No FASTQ path twice: within a row, and across all rows of each column and of both columns
+    def seen = [:]
+    input_rows.each { row ->
+        def key_1 = row.fastq_1 != null ? pathKey(row.fastq_1) : null
+        def key_2 = row.fastq_2 != null ? pathKey(row.fastq_2) : null
+        if (key_1 != null && key_1 == key_2) {
+            errors << "--input row ${row.row}: fastq_1 and fastq_2 are the same file '${pathText(row.fastq_1)}'"
+        }
+        [ [ 'fastq_1', key_1, row.fastq_1 ], [ 'fastq_2', key_2, row.fastq_2 ] ].each { column, key, value ->
+            if (key == null) {
+                return
+            }
+            def earlier = seen.get(key)
+            if (earlier && !(earlier.row == row.row && earlier.column != column)) {
+                errors << "--input: '${pathText(value)}' is ${earlier.column} of row ${earlier.row} and ${column} of row ${row.row}; no FASTQ file may appear twice"
+            }
+            if (!earlier) {
+                seen[key] = [ row: row.row, column: column ]
+            }
+        }
+    }
+
+    // Parse: a parse chemistry on parse_wt rows, a parse_wt row with a parse chemistry, and a kit
+    all_libraries.each { item ->
+        def lib = item[1]
+        if (lib.modality == 'parse_wt' && !(lib.chemistry in parseChemistries())) {
+            errors << "--input rows ${libraryRows(lib)} (${libraryText(lib)}): Parse libraries need the chemistry parse_v1, parse_v2, parse_v3 or parse_v4, not ${idText(lib.chemistry)}"
+        }
+        if (lib.chemistry in parseChemistries() && lib.modality != 'parse_wt') {
+            errors << "--input rows ${libraryRows(lib)} (${libraryText(lib)}): chemistry ${lib.chemistry} is a Parse chemistry, used only with modality parse_wt"
+        }
+    }
+    if (all_libraries.any { item -> item[1].modality == 'parse_wt' || item[1].chemistry in parseChemistries() } && !textValue(pipeline_params.parse_kit)) {
+        errors << "--parse_kit is required for a run from Parse FASTQ files (for example --parse_kit WT_mini)"
+    }
+
+    // V(D)J beside an explicit 3' gene-expression chemistry of the same sample
+    all_libraries.groupBy { item -> item[1].sample }.each { sample, items ->
+        def has_vdj = items.any { item -> item[1].modality in [ 'vdj_t', 'vdj_b' ] }
+        def three_prime = items.findAll { item -> item[1].modality == 'gex' && item[1].chemistry in threePrimeChemistries() }
+        if (has_vdj && three_prime) {
+            errors << "--input: sample '${idText(sample)}' has a V(D)J library beside a gene-expression library with the 3' chemistry ${three_prime[0][1].chemistry}; Cell Ranger runs V(D)J only with 5' or Flex chemistry (auto is left to detection)"
+        }
+    }
+
+    // Aligner and chemistry
+    all_libraries.each { item ->
+        def meta = item[0]
+        def lib = item[1]
+        def where = "--input rows ${libraryRows(lib)} (${libraryText(lib)})"
+        if (meta.aligner == 'starsolo') {
+            if (lib.modality != 'gex') {
+                errors << "${where}: --aligner starsolo takes gene-expression libraries only, not ${lib.modality}; use --aligner cellranger (or splitpipe for Parse)"
+            } else if (!(lib.chemistry in versioned10xChemistries())) {
+                errors << "${where}: --aligner starsolo needs a versioned 10x chemistry (${versioned10xChemistries().join(', ')}), not ${idText(lib.chemistry)}; it takes the whitelist and UMI length from it"
+            }
+        }
+        if (meta.aligner == 'cellranger' && lib.chemistry in parseChemistries()) {
+            errors << "${where}: --aligner cellranger does not take Parse libraries; use --aligner splitpipe or auto"
+        }
+        if (meta.aligner == 'splitpipe' && !(lib.chemistry in parseChemistries())) {
+            errors << "${where}: --aligner splitpipe takes Parse libraries only, not chemistry ${idText(lib.chemistry)}; use --aligner cellranger or auto"
+        }
+        if (meta.aligner == 'cellranger' && lib.modality in [ 'csp', 'hto' ] && !lib.feature_ref) {
+            errors << "${where}: a ${lib.modality} library needs a feature reference: fill its feature_ref cell or give --feature_ref"
+        }
+    }
+
+    // STARsolo whitelists: --starsolo_whitelist is one file, so all rows share one chemistry
+    def versioned = input_rows.collect { row -> resolveChemistry(row.chemistry, false) }.findAll { c -> c in versioned10xChemistries() }.unique()
+    if (textValue(pipeline_params.starsolo_whitelist) && versioned.size() > 1) {
+        errors << "--starsolo_whitelist is one file for one chemistry, but --input holds the versioned 10x chemistries ${versioned.join(', ')}; leave it out and use the site's whitelists by chemistry (params.starsolo_whitelists)"
+    }
+    def used_whitelists = [:]
+    all_libraries.findAll { item -> item[0].aligner == 'starsolo' && item[1].modality == 'gex' && item[1].chemistry in versioned10xChemistries() }.each { item ->
+        def lib = item[1]
+        def whitelist = resolveWhitelist(pipeline_params, lib.chemistry)
+        if (!whitelist[0]) {
+            errors << "--input rows ${libraryRows(lib)} (${libraryText(lib)}): no STARsolo barcode whitelist resolves for chemistry ${lib.chemistry}: give --starsolo_whitelist, or set the entry '${lib.chemistry}' of params.starsolo_whitelists in the site configuration"
+        } else {
+            used_whitelists[whitelist[0]] = whitelist[1]
+        }
+    }
+
+    // ---- Species: --species, else the --genome entry; no default
+    def species = resolveSpecies(pipeline_params)
+    if (!species) {
+        errors << "The species of the run is not known: set --species (human, mouse or other), or --genome with an entry that defines species"
+    } else if (!(species in [ 'human', 'mouse', 'other' ])) {
+        errors << "--genome ${idText(pipeline_params.genome)}: species '${idText(species)}' is not one of human, mouse, other"
+    }
+
+    // ---- References
+    def refs = resolveReferences(pipeline_params)
+    def genomes = pipeline_params.genomes instanceof Map ? pipeline_params.genomes : [:]
+    def genome = textValue(pipeline_params.genome)
+    if (genome && !genomes.containsKey(genome)) {
+        errors << "--genome '${idText(genome)}' is not defined in params.genomes. Load the genome definitions of the site configuration (-c <site config>) or choose a defined key."
+    }
+    def used_refs = [:]
+    if (fastq_mode) {
+        def aligners = captures.collect { item -> item[0].aligner }.unique()
+        def builds = refs.fasta && refs.gtf
+        def index_keys = [ cellranger: 'cellranger_index', starsolo: 'star_index', splitpipe: 'splitpipe_index' ]
+        def names = [ cellranger: 'Cell Ranger', starsolo: 'STARsolo', splitpipe: 'split-pipe' ]
+        aligners.findAll { a -> index_keys.containsKey(a) }.each { aligner ->
+            def key = index_keys[aligner]
+            if (refs.get(key)) {
+                used_refs[key] = refs.get(key)
+            } else if (!builds) {
+                errors << "${names[aligner]} needs a reference: set --${key} (genome field ${key}), or --fasta and --gtf (genome fields fasta and gtf) so that one is built"
+            }
+        }
+        if (builds) {
+            used_refs.fasta = refs.fasta
+            used_refs.gtf = refs.gtf
+        }
+        def on_cellranger = all_libraries.findAll { item -> item[0].aligner == 'cellranger' }
+        if (on_cellranger.any { item -> item[1].chemistry == '10x_flex' }) {
+            if (refs.flex_probe_set) {
+                used_refs.flex_probe_set = refs.flex_probe_set
+            } else {
+                errors << "10x_flex libraries on Cell Ranger need a probe set: set --flex_probe_set (genome field flex_probe_set)"
+            }
+        }
+        if (on_cellranger.any { item -> item[1].modality in [ 'vdj_t', 'vdj_b' ] }) {
+            if (refs.cellranger_vdj_index) {
+                used_refs.cellranger_vdj_index = refs.cellranger_vdj_index
+            } else if (!builds) {
+                errors << "vdj_t and vdj_b libraries on Cell Ranger need a V(D)J reference: set --cellranger_vdj_index (genome field cellranger_vdj_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built"
+            }
+        }
+        // The contaminant screen is never skipped silently
+        if (!pipeline_params.skip_kraken) {
+            if (!refs.kraken_db) {
+                errors << "--kraken_db (genome field kraken_db) is required for a run from FASTQ files unless --skip_kraken is set"
+            } else {
+                used_refs.kraken_db = refs.kraken_db
+            }
+        }
+    } else if (refs.gtf) {
+        used_refs.gtf = refs.gtf
+    }
+    if ((matrix_mode || h5ad_mode) && pipeline_params.run_cnv && !refs.gtf) {
+        warnings << "--run_cnv true without --gtf: copy-number inference needs the genomic position of each gene. It is taken from the input's gene annotation (var) if present there; that is checked when the step runs, which stops if neither source has it."
+    }
+
+    // ---- Matrix entry: MTX folders, hashed deliveries and Parse well maps
+    matrix_rows.findAll { row -> textValue(row.format) == '10x_mtx' }.each { row ->
+        [ 'filtered_matrix', 'raw_matrix', 'adt_matrix', 'hto_matrix' ].each { column ->
+            def problem = mtxFolderProblem(row.get(column))
+            if (problem) {
+                errors << "--input_matrices row ${row.row}: ${column} '${pathText(row.get(column))}' ${problem}"
+            }
+        }
+    }
+    matrix_rows.each { row ->
+        def pool = textValue(row.sample)
+        def hto_map = map_rows.any { m -> textValue(m.pool_id) == pool && textValue(m.demux_type) == 'hto' }
+        def hto_matrix = textValue(row.hto_matrix) ? true : false
+        if (hto_map || hto_matrix) {
+            if (!hto_map) {
+                errors << "--input_matrices row ${row.row}: the delivery '${idText(pool)}' is hashed (its hto_matrix is filled), but --sample_map has no hto rows for pool '${idText(pool)}'"
+            }
+            if (!textValue(row.assignments)) {
+                errors << "--input_matrices row ${row.row}: the delivery '${idText(pool)}' is hashed (" + (hto_map ? "--sample_map has hto rows for it" : "its hto_matrix is filled") + "), but its assignments cell is empty: give Cell Ranger's assignment_confidence_table.csv"
+            }
+        }
+    }
+    if (matrix_mode && map_rows.any { m -> textValue(m.demux_type) == 'parse_well' }) {
+        errors << "--sample_map has parse_well rows, which --input_matrices does not take: a parse_dge row is one biological sample (its DGE_filtered folder)"
+    }
+
+    // ---- Sample map: known pools, unique (pool_id, barcode_id) pairs
+    def canonical_samples = (captures.collectMany { item -> item[1].collect { lib -> lib.sample } } + matrices.collect { item -> item[0].id }).unique()
+    if (normalisation_clean && map_rows) {
+        map_rows.collect { row -> textValue(row.pool_id) }.unique().findAll { pool -> !(pool in canonical_samples) }.each { pool ->
+            errors << "--sample_map: pool '${idText(pool)}' is not a sample of " + (matrix_mode ? '--input_matrices' : '--input') + " (after the modality ending is removed)"
+        }
+    }
+    map_rows.groupBy { row -> [ textValue(row.pool_id), textValue(row.barcode_id) ] }.findAll { _key, rows -> rows.size() > 1 }.each { key, rows ->
+        errors << "--sample_map rows ${rows.collect { row -> row.row }.join(', ')}: the pair of pool_id '${idText(key[0])}' and barcode_id '${barcodeText(key[1])}' appears more than once; each pair is unique"
+    }
+
+    // ---- Metadata, contrasts, subsets
+    if (textValue(pipeline_params.contrasts) && !textValue(pipeline_params.metadata)) {
+        errors << "--contrasts requires --metadata"
+    }
+    def meta_table = tables.metadata
+    if (meta_table && normalisation_clean && !h5ad_mode) {
+        def expected = canonical_samples.collectMany { sample ->
+            def pooled = map_rows.findAll { row -> textValue(row.pool_id) == sample }
+            pooled ? pooled.collect { row -> textValue(row.sample) } : [ sample ]
+        }.unique()
+        def named = meta_table.rows.collect { row -> textValue(row.sample) }
+        def missing = expected.findAll { sample -> !(sample in named) }
+        if (missing) {
+            errors << "Samples of the run missing from --metadata: ${missing.collect { s -> idText(s) }.join(', ')}" + (map_rows ? " (with --sample_map, --metadata names the samples of the map)" : '')
+        }
+        def extra = named.findAll { sample -> !(sample in expected) }
+        if (extra) {
+            errors << "Samples in --metadata that the run does not have: ${extra.collect { s -> idText(s) }.join(', ')}" + (map_rows ? " (with --sample_map, --metadata names the samples of the map, not the pools)" : " (--metadata names the samples after the modality ending is removed)")
+        }
+    }
+    if (meta_table) {
+        if (textValue(pipeline_params.batch_col)) {
+            errors.addAll(designColumnProblems(meta_table, pipeline_params.batch_col, '--batch_col'))
+        }
+        (tables.contrasts ?: []).each { row ->
+            def source = "contrast '${idText(row.contrast_id)}'"
+            def variable_problems = designColumnProblems(meta_table, row.variable, "variable of ${source}")
+            errors.addAll(variable_problems)
+            if (textValue(row.formula)) {
+                row.formula.toString()
+                    .replaceAll(/[~+*:]/, ' ')
+                    .trim()
+                    .split(/\s+/)
+                    .findAll { word -> word }
+                    .each { word -> errors.addAll(designColumnProblems(meta_table, word, "formula of ${source}")) }
+            }
+            if (!textValue(row.comparison) && !variable_problems) {
+                def levels = meta_table.rows.collect { meta_row -> meta_row[row.variable] }.unique()
+                [ row.reference, row.target ].each { level ->
+                    if (!(level in levels)) {
+                        errors << "'${idText(level)}' (${source}) is not a level of metadata column '${idText(row.variable)}'"
+                    }
+                }
+            }
+        }
+    }
+    (tables.subsets ?: []).each { row ->
+        def subset = textValue(row.subset_id) ?: ''
+        if (subset.contains('__')) {
+            errors << "--subsets row ${row.row}: subset_id '${idText(subset)}' contains '__', which joins IDs and is not allowed inside one"
+        }
+        def joined = "${analysis_id}__${subset}".toString()
+        if (joined.length() > 64) {
+            errors << "--subsets row ${row.row}: '${idText(joined)}' (<analysis_id>__<subset_id>) is ${joined.length()} characters; at most 64 are allowed"
+        }
+    }
+
+    // ---- Annotation assets of the site configuration
+    def atlases = pipeline_params.sc_atlases instanceof Map ? pipeline_params.sc_atlases : [:]
+    def atlas = textValue(pipeline_params.sc_atlas)
+    if (atlas && !atlases.containsKey(atlas)) {
+        errors << "--sc_atlas '${idText(atlas)}' is not defined in params.sc_atlases. Load the atlas definitions of the site configuration (-c <site config>) or choose a defined key."
+    }
+    def used_assets = [:]
+    [ 'celltypist_model', 'singler_ref', 'azimuth_ref', 'popv_ref' ].each { key ->
+        def asset = resolveAsset(pipeline_params, key)
+        if (asset[0]) {
+            splitList(asset[0]).each { value -> used_assets[value] = "${key} (${asset[1]})".toString() }
+        }
+    }
+
+    // ---- Every local path that the chosen options use exists (one line per missing path)
+    def used_paths = [:]
+    used_refs.each { key, value ->
+        used_paths[value] = textValue(pipeline_params.get(key)) ? "--${key}".toString() : "--genome ${genome}: ${key}".toString()
+    }
+    used_whitelists.each { value, source -> used_paths[value] = source }
+    used_assets.each { value, source -> used_paths[value] = source }
+    [ 'extra_fasta', 'extra_gtf', 'custom_probes_csv', 'exogenous_features', 'module_gmt', 'pathway_gmt', 'qc_thresholds_json', 'input_h5ad', 'input_vdj_h5mu', 'input_prot_h5ad', 'popv_ontology' ].each { key ->
+        def value = textValue(pipeline_params.get(key))
+        if (value) {
+            used_paths[value] = "--${key}".toString()
+        }
+    }
+    if (fastq_mode && textValue(pipeline_params.feature_ref)) {
+        used_paths[textValue(pipeline_params.feature_ref)] = '--feature_ref'
+    }
+    used_paths.findAll { value, _source -> !pathExists(value) }.each { value, source ->
+        errors << "${source} '${pathText(value)}' does not exist"
+    }
+
+    // The Kraken2 database holds Bracken's k-mer distribution for --bracken_read_length
+    // (directory form only; an archive is checked after unpacking)
+    def kraken_db = used_refs.kraken_db
+    if (kraken_db && !isUrl(kraken_db) && !kraken_db.endsWith('.tar.gz') && pathExists(kraken_db)) {
+        def distrib = "database${pipeline_params.bracken_read_length}mers.kmer_distrib"
+        if (!file(kraken_db).resolve(distrib).exists()) {
+            errors << "Kraken2 database '${pathText(kraken_db)}' has no ${distrib}: Bracken cannot run with --bracken_read_length ${pipeline_params.bracken_read_length}. Use a read length the database was built for, or rebuild it."
+        }
+    }
+
+    // ---- --species other: no species-specific default applies
+    if (species == 'other') {
+        if (pipeline_params.run_programs) {
+            warnings << "--species other: transcription-factor and pathway activities (CollecTRI, PROGENy) have no data for this species and will not run"
+        }
+        if (pipeline_params.score_hallmark && !textValue(pipeline_params.module_gmt)) {
+            warnings << "--species other: the hallmark gene sets are human and mouse only; no module is scored unless --module_gmt is given"
+        }
+        if (!resolveAsset(pipeline_params, 'celltypist_model')[0] && !resolveAsset(pipeline_params, 'singler_ref')[0]) {
+            warnings << "--species other: no CellTypist model or SingleR reference resolves, so cells are not annotated by these tools; give --celltypist_model or --singler_ref, or the cell types are the primary clusters"
+        }
+    }
+
+    // ---- The items of the .h5ad entry channel
+    def h5ad = []
+    if (h5ad_mode) {
+        def vdj  = textValue(pipeline_params.input_vdj_h5mu)
+        def prot = textValue(pipeline_params.input_prot_h5ad)
+        h5ad = [ [
+            [ id: analysis_id ],
+            file(pipeline_params.input_h5ad.toString()),
+            vdj ? file(vdj) : [],
+            prot ? file(prot) : [],
+        ] ]
+    }
+
+    return [ errors: errors.unique(), warnings: warnings, captures: captures, matrices: matrices, h5ad: h5ad ]
+}
+
+//
+// Run the start-up checks: every warning is logged, and every problem is reported in one message
+// that stops the run before any task starts. Returns the items of the three entry channels.
+//
+def validateStartup(pipeline_params, tables) {
+    def result = startupProblems(pipeline_params, tables)
+    result.warnings.each { text -> log.warn(text) }
+    if (result.errors) {
+        error("The run cannot start; ${result.errors.size()} problem(s) found:\n" + result.errors.collect { text -> "  - ${text}" }.join('\n'))
+    }
+    return [ captures: result.captures, matrices: result.matrices, h5ad: result.h5ad ]
 }

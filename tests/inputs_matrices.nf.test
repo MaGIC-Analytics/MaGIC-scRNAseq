@@ -1,0 +1,202 @@
+// Every valid --input_matrices table of magic-testdata/scrnaseq/pipeline/input_matrices/ passes the
+// start-up checks with the options its README names, and so does an --input_h5ad run with the
+// subsets table. No reference is needed in these modes; the test profile's --input is cleared.
+// Stub runs: the assertions are on success and on what is published (multiqc/ and pipeline_info/
+// with its versions.yml files); no output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test valid --input_matrices tables and the .h5ad entry"
+    script "../main.nf"
+    tag "pipeline"
+    tag "inputs_matrices"
+
+    test("10x_h5.csv - filtered and raw .h5") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] } == [ 'MULTIQC' ]
+            assert new File(params.outdir).list().sort() == [ 'multiqc', 'pipeline_info' ]
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("10x_mtx.csv - standard and GEO-prefixed MTX folders, chemistry unknown") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_mtx.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("chemistry_values.csv - a versioned chemistry and unknown written out") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/chemistry_values.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("10x_mtx_uncompressed_genes_tsv.csv - uncompressed MTX with genes.tsv") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_mtx_uncompressed_genes_tsv.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("10x_mtx_custom_prefix.csv - MTX files with a prefix") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_mtx_custom_prefix.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("parse_dge.csv - one Parse sample, no sample map") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/parse_dge.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("h5ad.csv - a per-sample .h5ad") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/h5ad.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("counts_tsv.csv - a gene-by-cell table") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/counts_tsv.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("hto_pool.csv - hashed pool in one .h5, hto sample map, assignments") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/hto_pool.csv', outputDir)
+                sample_map     = FixtureTables.path('design/sample_map_hto.csv')
+                metadata       = FixtureTables.path('design/metadata_hto_pool.csv')
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("hto_pool_feature_tables.csv - hashed pool, protein and hashtag counts as feature tables") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/hto_pool_feature_tables.csv', outputDir)
+                sample_map     = FixtureTables.path('design/sample_map_hto.csv')
+                metadata       = FixtureTables.path('design/metadata_hto_pool.csv')
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("hto_pool_hto_matrix.csv - hashed pool, hashtags in hto_matrix") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/hto_pool_hto_matrix.csv', outputDir)
+                sample_map     = FixtureTables.path('design/sample_map_hto.csv')
+                metadata       = FixtureTables.path('design/metadata_hto_pool.csv')
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("--input_h5ad with design/subsets.csv and the default analysis ID") {
+        options "-stub"
+        when {
+            params {
+                outdir     = "$outputDir"
+                input      = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                subsets    = FixtureTables.path('design/subsets.csv')
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir).list().sort() == [ 'multiqc', 'pipeline_info' ]
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+}

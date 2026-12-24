@@ -1,0 +1,353 @@
+// Every valid --input table of magic-testdata/scrnaseq/pipeline/input/ passes the start-up checks
+// with the options its README names, and the run ends after MultiQC. Each test passes a copy of
+// the table with its paths resolved (tests/lib/FixtureTables.groovy). "Cell Ranger" runs set
+// --aligner auto and clear the test profile's --starsolo_whitelist; the placeholder genome and GTF
+// of the test profile let every aligner's index be built, so no index is set.
+// Stub runs: the assertions are on success, on the one task (MULTIQC) and on what is published
+// (multiqc/ and pipeline_info/ with its versions.yml files); no output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test valid --input tables"
+    script "../main.nf"
+    tag "pipeline"
+    tag "inputs_fastq"
+
+    test("gex_two_samples.csv - Cell Ranger, chemistry auto, with metadata and contrasts") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
+                metadata           = FixtureTables.path('design/metadata.csv')
+                contrasts          = FixtureTables.path('design/contrasts.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] } == [ 'MULTIQC' ]
+            assert new File(params.outdir).list().sort() == [ 'multiqc', 'pipeline_info' ]
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("gex_10x_3p.csv - Cell Ranger, generic 10x_3p") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/gex_10x_3p.csv', outputDir)
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - Cell Ranger") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                aligner            = 'cellranger'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - STARsolo with --starsolo_whitelist, metadata and contrasts") {
+        options "-stub"
+        when {
+            params {
+                outdir    = "$outputDir"
+                input     = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                metadata  = FixtureTables.path('design/metadata.csv')
+                contrasts = FixtureTables.path('design/contrasts.csv')
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("chemistry_10x_versioned.csv - Cell Ranger") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/chemistry_10x_versioned.csv', outputDir)
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("chemistry_10x_versioned.csv - STARsolo through site whitelist entries for its five chemistries") {
+        options "-stub"
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = FixtureTables.copy('input/chemistry_10x_versioned.csv', outputDir)
+                starsolo_whitelist  = null
+                starsolo_whitelists = [
+                    '10x_3p_v2': FixtureTables.path('reference/placeholder_whitelist.txt'),
+                    '10x_3p_v3': FixtureTables.path('reference/placeholder_whitelist.txt'),
+                    '10x_3p_v4': FixtureTables.path('reference/placeholder_whitelist.txt'),
+                    '10x_5p_v2': FixtureTables.path('reference/placeholder_whitelist.txt'),
+                    '10x_5p_v3': FixtureTables.path('reference/placeholder_whitelist.txt'),
+                ]
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("suffix_auto.csv - Cell Ranger, --feature_ref, metadata of the canonical sample") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/suffix_auto.csv', outputDir)
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                metadata           = FixtureTables.path('design/metadata_suffix.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("suffix_explicit.csv - Cell Ranger, --feature_ref, metadata of the canonical sample") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/suffix_explicit.csv', outputDir)
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                metadata           = FixtureTables.path('design/metadata_suffix.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("suffix_uppercase.csv - Cell Ranger, _GEX is no ending") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/suffix_uppercase.csv', outputDir)
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("gex_vdj_auto.csv - Cell Ranger, V(D)J beside chemistry auto") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/gex_vdj_auto.csv', outputDir)
+                metadata           = FixtureTables.path('design/metadata_suffix.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("hto_pool.csv - Cell Ranger, hto sample map, metadata of the map's samples") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/hto_pool.csv', outputDir)
+                sample_map         = FixtureTables.path('design/sample_map_hto.csv')
+                metadata           = FixtureTables.path('design/metadata_hto_pool.csv')
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("two_captures.csv - Cell Ranger, one sample on two captures") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/two_captures.csv', outputDir)
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("capture_id_64_characters.csv - Cell Ranger, the longest capture ID") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/capture_id_64_characters.csv', outputDir)
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("flex_pool.csv - Cell Ranger with a probe set and custom probes, Flex sample map") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/flex_pool.csv', outputDir)
+                flex_probe_set     = FixtureTables.path('reference/custom_probes.csv')
+                custom_probes_csv  = FixtureTables.path('reference/custom_probes.csv')
+                sample_map         = FixtureTables.path('design/sample_map_flex.csv')
+                metadata           = FixtureTables.path('design/metadata.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("parse_v3.csv - split-pipe, kit WT_mini, well map") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/parse_v3.csv', outputDir)
+                parse_kit          = 'WT_mini'
+                sample_map         = FixtureTables.path('design/sample_map_parse.csv')
+                metadata           = FixtureTables.path('design/metadata_parse_pool.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("parse_v3.csv - split-pipe, kit WT_penta_384, two-round well map") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/parse_v3.csv', outputDir)
+                parse_kit          = 'WT_penta_384'
+                sample_map         = FixtureTables.path('design/sample_map_parse_two_rounds.csv')
+                metadata           = FixtureTables.path('design/metadata_parse_pool.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("parse_v4.csv - split-pipe, kit WT_mini, well map") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/parse_v4.csv', outputDir)
+                parse_kit          = 'WT_mini'
+                sample_map         = FixtureTables.path('design/sample_map_parse.csv')
+                metadata           = FixtureTables.path('design/metadata_parse_pool.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("parse_v3_no_modality.csv - split-pipe, no modality column: auto resolves to parse_wt") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/parse_v3_no_modality.csv', outputDir)
+                parse_kit          = 'WT_mini'
+                sample_map         = FixtureTables.path('design/sample_map_parse.csv')
+                metadata           = FixtureTables.path('design/metadata_parse_pool.csv')
+                aligner            = 'splitpipe'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("feature_ref_override.csv - Cell Ranger, --feature_ref and a per-library override") {
+        options "-stub"
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/feature_ref_override.csv', outputDir)
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+}

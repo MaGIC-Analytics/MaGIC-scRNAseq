@@ -1,0 +1,143 @@
+// Parameter values given as command-line text. Under the strict syntax parser a value on the
+// command line reaches the pipeline as a string, so without the typed `params` block of main.nf
+// `--use_gpu false` would be the truthy string 'false'. A `params { }` block of nf-test passes typed
+// values through a params file and never sees that; these tests therefore pass the values with
+// `options`, which puts them on the nextflow command line as a user does.
+// The assertions are on the start-up checks a value switches, on the types in the params record
+// (pipeline_info/params_*.json) and on the refusal messages; the stub runs write pipeline_info/ with
+// its versions.yml files. No output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test parameter values given as command-line text"
+    script "../main.nf"
+    tag "pipeline"
+    tag "cli_text_params"
+
+    test("text false, an integer and numbers arrive typed - stub") {
+
+        options "-stub --use_gpu false --skip_kraken false --kraken_subsample_n 500000 --qc_nmads 3.5 --qc_max_mito 12.5"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            def outdir = new File(params.outdir)
+            def params_files = new File(outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
+            def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
+            assert workflow.success
+            assertAll(
+                { assert params_files.size() == 1 },
+                { assert recorded.use_gpu == false && recorded.use_gpu instanceof Boolean },
+                { assert recorded.skip_kraken == false && recorded.skip_kraken instanceof Boolean },
+                { assert recorded.kraken_subsample_n instanceof Integer && recorded.kraken_subsample_n == 500000 },
+                { assert recorded.qc_nmads instanceof Number && recorded.qc_nmads == 3.5 },
+                { assert recorded.qc_max_mito instanceof Number && recorded.qc_max_mito == 12.5 },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+
+    test("--skip_kraken false keeps the screen: without a database the run stops") {
+
+        // Were 'false' the truthy text, the screen would count as skipped and the run would pass
+        options "--skip_kraken false"
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                input     = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                kraken_db = null
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert workflow.stderr.join('\n').contains('--kraken_db (genome field kraken_db) is required for a run from FASTQ files unless --skip_kraken is set')
+        }
+    }
+
+    test("a bare flag and text true mean true - stub") {
+
+        options "-stub --skip_kraken --use_gpu TRUE"
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                input     = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                kraken_db = null
+            }
+        }
+
+        then {
+            def outdir = new File(params.outdir)
+            def params_files = new File(outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
+            def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
+            assert workflow.success
+            assert recorded.skip_kraken == true && recorded.use_gpu == true
+        }
+    }
+
+    test("a boolean that is not true or false stops the run at start-up") {
+
+        options "--use_gpu maybe"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            // Nextflow's typed-parameter check runs before nf-schema's validation
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('Parameter `use_gpu` with type Boolean cannot be assigned to maybe [String]')
+        }
+    }
+
+    test("a number that is not a number stops the run at start-up, also without schema validation") {
+
+        options "--qc_nmads abc --validate_params false"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('Parameter `qc_nmads` with type Float cannot be assigned to abc [String]')
+        }
+    }
+
+    // CellChat is not part of the pipeline: a run that passes --run_cellchat stops at start-up, as
+    // for any parameter the pipeline does not declare
+    test("--run_cellchat is not a parameter") {
+
+        options "--run_cellchat true"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert text.contains('Parameter `run_cellchat`')
+            assert text.contains('is not declared in the script or config')
+        }
+    }
+}

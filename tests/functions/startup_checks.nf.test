@@ -1,0 +1,821 @@
+// Start-up checks of startupProblems(): every rule as a function of plain values. Each test builds
+// a params map and the tables as readInputTables() gives them, and asserts on the exact problems
+// (errors) and warnings returned. The pipeline tests in tests/ run the same checks on the fixture
+// tables of magic-testdata.
+//
+// Existing local files are this repository's own files (projectDir is the repository root);
+// missing paths are under projectDir/tests/functions/does_not_exist/, which is never created.
+nextflow_function {
+
+    name "Test the start-up checks"
+    script "../../subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf"
+    function "startupProblems"
+    tag "functions"
+    tag "startup_checks"
+
+    // ---------------------------------------------------------------- entry mode and IDs
+
+    test("entry mode - none given, and the .h5ad sidecars without --input_h5ad") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', analysis_id: 'magic_scrnaseq', input_vdj_h5mu: '${projectDir}/main.nf', skip_kraken: true ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                'Give exactly one of --input, --input_matrices and --input_h5ad (given: none)',
+                '--input_vdj_h5mu belongs to an .h5ad run: it is used only with --input_h5ad',
+            ]
+        }
+    }
+
+    test("entry mode - two given; analysis_id of 41 characters and with __") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', analysis_id: 'PRJ042__' + 'a' * 33, input_h5ad: '${projectDir}/main.nf', input_matrices: 'm.csv', skip_kraken: true ]
+                input[1] = [ input_matrices: [] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def errors = function.result.errors
+            assert errors[0] == 'Give exactly one of --input, --input_matrices and --input_h5ad (given: --input_matrices, --input_h5ad)'
+            assert errors.any { e -> e.contains('is 41 characters; at most 40 are allowed') }
+            assert errors.any { e -> e.contains("contains '__', which joins IDs") }
+        }
+    }
+
+    // ---------------------------------------------------------------- feature reference
+
+    test("feature reference - a cell on a gex row; --feature_ref without csp or hto rows") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf', feature_ref: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S05_gex', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: '${projectDir}/main.nf', capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                '--input row 1: a feature_ref cell is allowed only on csp and hto rows; this row is gex',
+                '--feature_ref is given, but --input has no csp or hto library to use it',
+            ]
+        }
+    }
+
+    test("feature reference - a csp library on Cell Ranger without any feature reference") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S05_gex', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S05_csp', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input rows 2 (sample 'PRJ042_S05', modality csp): a csp library needs a feature reference: fill its feature_ref cell or give --feature_ref",
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- no FASTQ twice
+
+    test("duplicate FASTQ - in one column, across the two columns, and within one row") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: '/fq/A_R1.fastq.gz', fastq_2: '/fq/A_R2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S02', fastq_1: '/fq/A_R1.fastq.gz', fastq_2: '/fq/B_R2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S03', fastq_1: '/fq/B_R2.fastq.gz', fastq_2: '/fq/C_R2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                    [ row: 4, sample: 'PRJ042_S04', fastq_1: '/fq/D.fastq.gz',    fastq_2: '/fq/../fq/D.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input: '/fq/A_R1.fastq.gz' is fastq_1 of row 1 and fastq_1 of row 2; no FASTQ file may appear twice",
+                "--input: '/fq/B_R2.fastq.gz' is fastq_2 of row 2 and fastq_1 of row 3; no FASTQ file may appear twice",
+                "--input row 4: fastq_1 and fastq_2 are the same file '/fq/D.fastq.gz'",
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- Parse
+
+    test("Parse - a FASTQ run needs --parse_kit; a Parse chemistry belongs to parse_wt rows") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_P03', fastq_1: 'p1.fastq.gz', fastq_2: 'p2.fastq.gz', modality: 'parse_wt', chemistry: 'parse_v3', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_P04', fastq_1: 'q1.fastq.gz', fastq_2: 'q2.fastq.gz', modality: 'gex', chemistry: 'parse_v3', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input rows 2 (sample 'PRJ042_P04', modality gex): chemistry parse_v3 is a Parse chemistry, used only with modality parse_wt",
+                '--parse_kit is required for a run from Parse FASTQ files (for example --parse_kit WT_mini)',
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- STARsolo
+
+    test("STARsolo - refuses csp rows and unversioned chemistry; a missing whitelist names both sources") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'starsolo', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf', feature_ref: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_3p', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S02', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S02_csp', fastq_1: 'c1.fastq.gz', fastq_2: 'c2.fastq.gz', modality: 'auto', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input rows 1 (sample 'PRJ042_S01', modality gex): --aligner starsolo needs a versioned 10x chemistry (10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3), not 10x_3p; it takes the whitelist and UMI length from it",
+                "--input rows 3 (sample 'PRJ042_S02', modality csp): --aligner starsolo takes gene-expression libraries only, not csp; use --aligner cellranger (or splitpipe for Parse)",
+                "--input rows 2 (sample 'PRJ042_S02', modality gex): no STARsolo barcode whitelist resolves for chemistry 10x_3p_v3: give --starsolo_whitelist, or set the entry '10x_3p_v3' of params.starsolo_whitelists in the site configuration",
+            ]
+        }
+    }
+
+    test("STARsolo - --starsolo_whitelist with two versioned chemistries; the site map serves each") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'starsolo', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf',
+                             starsolo_whitelist: '${projectDir}/main.nf',
+                             starsolo_whitelists: [ '10x_3p_v3': '${projectDir}/main.nf', '10x_5p_v2': '${projectDir}/tests/functions/does_not_exist/737K.txt' ] ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S14', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S16', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'gex', chemistry: '10x_5p_v2', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                '--starsolo_whitelist is one file for one chemistry, but --input holds the versioned 10x chemistries 10x_3p_v3, 10x_5p_v2; leave it out and use the site\'s whitelists by chemistry (params.starsolo_whitelists)',
+            ]
+        }
+    }
+
+    test("STARsolo - without --starsolo_whitelist each chemistry takes its site entry, which must exist") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'starsolo', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf',
+                             starsolo_whitelists: [ '10x_3p_v3': '${projectDir}/main.nf', '10x_5p_v2': '${projectDir}/tests/functions/does_not_exist/737K.txt' ] ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S14', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S16', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'gex', chemistry: '10x_5p_v2', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "starsolo_whitelists entry 10x_5p_v2 '${projectDir}/tests/functions/does_not_exist/737K.txt' does not exist".toString(),
+            ]
+        }
+    }
+
+    test("aligner - Cell Ranger refuses Parse libraries") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'cellranger', analysis_id: 'magic_scrnaseq', skip_kraken: true, parse_kit: 'WT_mini',
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_P03', fastq_1: 'p1.fastq.gz', fastq_2: 'p2.fastq.gz', modality: 'parse_wt', chemistry: 'parse_v3', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input rows 1 (sample 'PRJ042_P03', modality parse_wt): --aligner cellranger does not take Parse libraries; use --aligner splitpipe or auto",
+            ]
+        }
+    }
+
+    test("aligner - split-pipe refuses 10x libraries") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'splitpipe', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input rows 1 (sample 'PRJ042_S01', modality gex): --aligner splitpipe takes Parse libraries only, not chemistry 10x_3p_v3; use --aligner cellranger or auto",
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- V(D)J and chemistry
+
+    test("V(D)J - refused beside an explicit 3' chemistry of the same sample, allowed with auto") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S03_gex',  fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'auto', chemistry: '10x_3p_v4', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S03_vdjt', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S07_gex',  fastq_1: 'c1.fastq.gz', fastq_2: 'c2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 4, sample: 'PRJ042_S07_vdjb', fastq_1: 'd1.fastq.gz', fastq_2: 'd2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input: sample 'PRJ042_S03' has a V(D)J library beside a gene-expression library with the 3' chemistry 10x_3p_v4; Cell Ranger runs V(D)J only with 5' or Flex chemistry (auto is left to detection)",
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- references, FASTQ mode
+
+    test("reference - an unset index is fine when fasta and gtf resolve from the genome entry") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true, genome: 'PRJ042_GENOME',
+                             genomes: [ PRJ042_GENOME: [ fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf', cellranger_index: null ] ] ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+
+    test("reference - neither index nor fasta and gtf; Flex without a probe set; V(D)J without a reference") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true, gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_P02', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_flex', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S03_gex', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'auto', chemistry: '10x_5p', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S03_vdjt', fastq_1: 'c1.fastq.gz', fastq_2: 'c2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                'Cell Ranger needs a reference: set --cellranger_index (genome field cellranger_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built',
+                '10x_flex libraries on Cell Ranger need a probe set: set --flex_probe_set (genome field flex_probe_set)',
+                'vdj_t and vdj_b libraries on Cell Ranger need a V(D)J reference: set --cellranger_vdj_index (genome field cellranger_vdj_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built',
+            ]
+        }
+    }
+
+    test("reference - unknown genome key; a missing path of the genome entry names the entry") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: false, genome: 'PRJ042_GENOME',
+                             genomes: [ PRJ042_GENOME: [ fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf',
+                                                         kraken_db: '${projectDir}/tests/functions/does_not_exist/kraken_db' ] ] ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--genome PRJ042_GENOME: kraken_db '${projectDir}/tests/functions/does_not_exist/kraken_db' does not exist".toString(),
+            ]
+        }
+    }
+
+    test("reference - the contaminant screen needs a database unless skipped") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: false, genome: 'NOT_A_GENOME',
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--genome 'NOT_A_GENOME' is not defined in params.genomes. Load the genome definitions of the site configuration (-c <site config>) or choose a defined key.",
+                '--kraken_db (genome field kraken_db) is required for a run from FASTQ files unless --skip_kraken is set',
+            ]
+        }
+    }
+
+    test("reference - matrix mode needs none; --run_cnv without --gtf is a warning") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', skip_kraken: false, run_cnv: true ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+            assert function.result.warnings.size() == 1
+            assert function.result.warnings[0].startsWith('--run_cnv true without --gtf: copy-number inference needs the genomic position of each gene.')
+        }
+    }
+
+    // ---------------------------------------------------------------- matrices
+
+    test("matrices - a hashed delivery needs an hto sample map and assignments; parse_well is refused") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', sample_map: 'map.csv', analysis_id: 'magic_scrnaseq' ]
+                input[1] = [
+                    input_matrices: [
+                        [ row: 1, sample: 'PRJ042_P01', format: '10x_h5', filtered_matrix: '/m/P01.h5', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                        [ row: 2, sample: 'PRJ042_P04', format: '10x_mtx', filtered_matrix: '/m/P04', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: '/m/P04_hto', vdj_dir: [], velocity_matrix: [], assignments: '/m/P04.csv' ],
+                        [ row: 3, sample: 'PRJ042_S21', format: 'parse_dge', filtered_matrix: '/m/S21', raw_matrix: [], chemistry: 'parse_v3', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    ],
+                    sample_map: [
+                        [ row: 1, pool_id: 'PRJ042_P01', sample: 'PRJ042_S11', demux_type: 'hto', barcode_id: 'HTO_A' ],
+                        [ row: 2, pool_id: 'PRJ042_S21', sample: 'PRJ042_S22', demux_type: 'parse_well', barcode_id: 'A1-A6' ],
+                    ],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed (--sample_map has hto rows for it), but its assignments cell is empty: give Cell Ranger's assignment_confidence_table.csv",
+                "--input_matrices row 2: the delivery 'PRJ042_P04' is hashed (its hto_matrix is filled), but --sample_map has no hto rows for pool 'PRJ042_P04'",
+                '--sample_map has parse_well rows, which --input_matrices does not take: a parse_dge row is one biological sample (its DGE_filtered folder)',
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- design tables
+
+    test("sample map - unknown pool and a repeated (pool_id, barcode_id) pair") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', sample_map: 'map.csv', analysis_id: 'magic_scrnaseq' ]
+                input[1] = [
+                    input_matrices: [
+                        [ row: 1, sample: 'PRJ042_P02', format: '10x_h5', filtered_matrix: '/m/P02.h5', raw_matrix: [], chemistry: '10x_flex', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    ],
+                    sample_map: [
+                        [ row: 1, pool_id: 'PRJ042_P02', sample: 'PRJ042_S01', demux_type: 'flex_probe', barcode_id: 'BC001' ],
+                        [ row: 2, pool_id: 'PRJ042_P02', sample: 'PRJ042_S02', demux_type: 'flex_probe', barcode_id: 'BC001' ],
+                        [ row: 3, pool_id: 'PRJ042_P09', sample: 'PRJ042_S03', demux_type: 'flex_probe', barcode_id: 'BC003' ],
+                    ],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--sample_map: pool 'PRJ042_P09' is not a sample of --input_matrices (after the modality ending is removed)",
+                "--sample_map rows 1, 2: the pair of pool_id 'PRJ042_P02' and barcode_id 'BC001' appears more than once; each pair is unique",
+            ]
+        }
+    }
+
+    test("metadata - names the samples of the map, not the pool; contrasts need metadata levels") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', sample_map: 'map.csv', metadata: 'meta.csv', contrasts: 'c.csv', analysis_id: 'magic_scrnaseq' ]
+                input[1] = [
+                    input_matrices: [
+                        [ row: 1, sample: 'PRJ042_P02', format: '10x_h5', filtered_matrix: '/m/P02.h5', raw_matrix: [], chemistry: '10x_flex', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                        [ row: 2, sample: 'PRJ042_S05', format: '10x_h5', filtered_matrix: '/m/S05.h5', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    ],
+                    sample_map: [
+                        [ row: 1, pool_id: 'PRJ042_P02', sample: 'PRJ042_S01', demux_type: 'flex_probe', barcode_id: 'BC001' ],
+                        [ row: 2, pool_id: 'PRJ042_P02', sample: 'PRJ042_S01', demux_type: 'flex_probe', barcode_id: 'BC002' ],
+                        [ row: 3, pool_id: 'PRJ042_P02', sample: 'PRJ042_S02', demux_type: 'flex_probe', barcode_id: 'BC003' ],
+                    ],
+                    metadata: [ header: [ 'sample', 'condition' ], rows: [
+                        [ sample: 'PRJ042_P02', condition: 'control' ],
+                        [ sample: 'PRJ042_S01', condition: 'control' ],
+                        [ sample: 'PRJ042_S05', condition: 'treated' ],
+                    ] ],
+                    contrasts: [
+                        [ row: 1, contrast_id: 'stim_vs_control', variable: 'condition', reference: 'control', target: 'stimulated', formula: [], comparison: [] ],
+                    ],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                'Samples of the run missing from --metadata: PRJ042_S02 (with --sample_map, --metadata names the samples of the map)',
+                'Samples in --metadata that the run does not have: PRJ042_P02 (with --sample_map, --metadata names the samples of the map, not the pools)',
+                "'stimulated' (contrast 'stim_vs_control') is not a level of metadata column 'condition'",
+            ]
+        }
+    }
+
+    test("subsets - <analysis_id>__<subset_id> within 64 characters") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_h5ad: '${projectDir}/main.nf', subsets: 's.csv', analysis_id: 'magic_scrnaseq' ]
+                input[1] = [ subsets: [
+                    [ row: 1, subset_id: 'T_NK', obs_col: 'cell_type_consensus', include_values: 'T cell;NK cell', reintegrate: true, run_pseudobulk: true, run_trajectory: false ],
+                    [ row: 2, subset_id: 'x' * 49, obs_col: 'leiden_0.5', include_values: '0', reintegrate: true, run_pseudobulk: true, run_trajectory: false ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors.size() == 1
+            assert function.result.errors[0].startsWith('--subsets row 2: ')
+            assert function.result.errors[0].endsWith('(<analysis_id>__<subset_id>) is 65 characters; at most 64 are allowed')
+            assert function.result.h5ad.size() == 1
+        }
+    }
+
+    // ---------------------------------------------------------------- annotation assets, species
+
+    test("annotation - unknown --sc_atlas; every local path of a comma-separated list is checked") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', species: 'human', tissue_type: 'general',
+                             sc_atlas: 'PRJ042_ATLAS', sc_atlases: [:],
+                             singler_ref: '${projectDir}/main.nf, ${projectDir}/tests/functions/does_not_exist/ref.rds' ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--sc_atlas 'PRJ042_ATLAS' is not defined in params.sc_atlases. Load the atlas definitions of the site configuration (-c <site config>) or choose a defined key.",
+                "singler_ref (--singler_ref) '${projectDir}/tests/functions/does_not_exist/ref.rds' does not exist".toString(),
+            ]
+        }
+    }
+
+    test("annotation - a --popv_ontology folder that does not exist") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', species: 'human', tissue_type: 'general',
+                             popv_mode: 'fast', popv_ontology: '${projectDir}/tests/functions/does_not_exist/popv_ontology' ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--popv_ontology '${projectDir}/tests/functions/does_not_exist/popv_ontology' does not exist".toString(),
+            ]
+        }
+    }
+
+    test("annotation - an existing --popv_ontology folder passes") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', species: 'human', tissue_type: 'general',
+                             popv_mode: 'fast', popv_ontology: '${projectDir}/tests' ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+
+    test("species other - warnings, no errors") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', species: 'other', tissue_type: 'general',
+                             run_programs: true, score_hallmark: true ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+            assert function.result.warnings == [
+                '--species other: transcription-factor and pathway activities (CollecTRI, PROGENy) have no data for this species and will not run',
+                '--species other: the hallmark gene sets are human and mouse only; no module is scored unless --module_gmt is given',
+                '--species other: no CellTypist model or SingleR reference resolves, so cells are not annotated by these tools; give --celltypist_model or --singler_ref, or the cell types are the primary clusters',
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- species, Bracken guard, MTX folders
+
+    test("species, FASTQ mode - --species wins over the genome entry") {
+        when {
+            function {
+                """
+                input[0] = [ input: 'in.csv', aligner: 'auto', skip_kraken: true, fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: 'mouse', genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'human' ] ] ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+    test("species, FASTQ mode - the genome entry gives it when --species is not set") {
+        when {
+            function {
+                """
+                input[0] = [ input: 'in.csv', aligner: 'auto', skip_kraken: true, fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: null, genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'mouse' ] ] ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+    test("species, FASTQ mode - neither: the run stops") {
+        when {
+            function {
+                """
+                input[0] = [ input: 'in.csv', aligner: 'auto', skip_kraken: true, fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: null ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [ "The species of the run is not known: set --species (human, mouse or other), or --genome with an entry that defines species" ]
+        }
+    }
+    test("species, matrix mode - --species wins over the genome entry") {
+        when {
+            function {
+                """
+                input[0] = [ input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: 'mouse', genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'human' ] ] ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+    test("species, matrix mode - the genome entry gives it when --species is not set") {
+        when {
+            function {
+                """
+                input[0] = [ input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: null, genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'mouse' ] ] ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+    test("species, matrix mode - neither: the run stops") {
+        when {
+            function {
+                """
+                input[0] = [ input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: null ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [ "The species of the run is not known: set --species (human, mouse or other), or --genome with an entry that defines species" ]
+        }
+    }
+    test("species, .h5ad mode - --species wins over the genome entry") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: 'mouse', genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'human' ] ] ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+    test("species, .h5ad mode - the genome entry gives it when --species is not set") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: null, genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'mouse' ] ] ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+    test("species, .h5ad mode - neither: the run stops") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', tissue_type: 'general', species: null ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [ "The species of the run is not known: set --species (human, mouse or other), or --genome with an entry that defines species" ]
+        }
+    }
+    test("species - a genome entry with a species outside the enum") {
+        when {
+            function {
+                """
+                input[0] = [ input_h5ad: '${projectDir}/main.nf', analysis_id: 'magic_scrnaseq', species: null, genome: 'PRJ042_GENOME',
+                             genomes: [ PRJ042_GENOME: [ species: 'zebrafish' ] ] ]
+                input[1] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [ "--genome PRJ042_GENOME: species 'zebrafish' is not one of human, mouse, other" ]
+        }
+    }
+
+    test("Bracken k-mer file - not checked for a URL database") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: false,
+                             kraken_db: 'https://reference.invalid/kraken2_bracken', bracken_read_length: 150,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+
+    test("Bracken k-mer file - checked for a local database in FASTQ mode with the screen on") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: false,
+                             kraken_db: '${projectDir}/assets', bracken_read_length: 150,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "Kraken2 database '${projectDir}/assets' has no database150mers.kmer_distrib: Bracken cannot run with --bracken_read_length 150. Use a read length the database was built for, or rebuild it.".toString(),
+            ]
+        }
+    }
+
+    test("MTX folder - a folder without any trio, in a 10x_mtx row") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq' ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S02', format: '10x_mtx', filtered_matrix: '${projectDir}/assets', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 2, sample: 'PRJ042_S05', format: 'counts_tsv', filtered_matrix: '${projectDir}/assets', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input_matrices row 1: filtered_matrix '${projectDir}/assets' holds no MTX trio (matrix.mtx, barcodes.tsv and features.tsv or genes.tsv, gzipped or not, sharing one file-name prefix)".toString(),
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- names in messages
+
+    test("names in messages pass the character allow-list") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042<b>S01_csp', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: [], feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input row 1: sample 'PRJ042?b?S01_csp' ends in '_csp', the name ending of modality csp, but its modality is gex: rename the library or correct its modality",
+            ]
+        }
+    }
+}

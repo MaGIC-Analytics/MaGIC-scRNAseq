@@ -1,54 +1,230 @@
 # magic/scrnaseq: Usage
 
-> _Documentation of pipeline parameters is generated automatically from the pipeline schema and can no longer be found in markdown files._
-
 ## Introduction
 
-<!-- TODO nf-core: Add documentation about anything specific to running your pipeline. For general topics, please point to (and add to) the main nf-core website. -->
+magic/scrnaseq starts from reads (`--input`), from count matrices (`--input_matrices`) or from
+one AnnData checkpoint (`--input_h5ad`); give exactly one. Every input table is validated against
+its schema in `assets/`, and the pipeline then runs its start-up checks: a run that cannot
+succeed stops before any task, with one message that lists every problem found.
 
-## Samplesheet input
+This version (0.1.0dev) is under construction: no analysis step exists yet, so a run ends after
+the start-up checks and MultiQC.
 
-You will need to create a samplesheet with information about the samples you would like to analyse before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row as shown in the examples below.
+IDs (`sample`, `pool_id`, `capture`, `subset_id`, `--analysis_id`) match
+`^[A-Za-z0-9_.-]{1,64}$` (a `capture` at most 32 characters, `--analysis_id` at most 40) and
+never contain `__`, which joins IDs: `<sample>__<capture>` and `<analysis_id>__<subset_id>` are
+each at most 64 characters. Names are data: a name that appears in a message passes a character
+allow-list.
+
+A relative path in a table is resolved against the folder the run is launched from.
+
+## Reads: the samplesheet (`--input`)
+
+CSV or TSV, one row per lane of a library.
+
+| Column | Required | Values | Meaning |
+|---|---|---|---|
+| `sample` | yes | ID | biological sample, or the pool when `--sample_map` names it as a `pool_id` |
+| `fastq_1` | yes | `.fastq.gz` or `.fq.gz` | read 1 as delivered: for 10x the cell barcode and UMI, for Parse the cDNA |
+| `fastq_2` | yes | `.fastq.gz` or `.fq.gz` | read 2 as delivered: for 10x the cDNA, probe, feature-barcode or V(D)J read, for Parse the barcodes and UMI |
+| `modality` | no | `auto` (default), `gex`, `vdj_t`, `vdj_b`, `csp`, `hto`, `parse_wt` | library type |
+| `chemistry` | no | `auto` (default), `10x_3p`, `10x_5p`, `10x_3p_v2`, `10x_3p_v3`, `10x_3p_v4`, `10x_5p_v2`, `10x_5p_v3`, `10x_flex`, `parse_v1` to `parse_v4` | capture chemistry |
+| `feature_ref` | no | `.csv` | feature reference of this `csp` or `hto` library; it replaces `--feature_ref` for it |
+| `capture` | no | ID of at most 32 characters | capture of a sample loaded on more than one |
+
+The chemistry values: `10x_3p_v2` is 3' v2, `10x_3p_v3` Next GEM 3' v3, `10x_3p_v4` GEM-X 3' v4,
+`10x_5p_v2` Next GEM 5' v2, `10x_5p_v3` GEM-X 5' v3; `10x_3p` and `10x_5p` leave the version to
+Cell Ranger; `10x_flex` is Flex (fixed RNA profiling); `parse_v1` to `parse_v4` are the Parse
+Evercode chemistries.
+
+### Normalisation, in order
+
+1. **Modality.** With `auto`, a sample name ending in `_gex`, `_csp`, `_hto`, `_vdjt` or `_vdjb`
+   has that modality (`_vdjt` is `vdj_t`, `_vdjb` is `vdj_b`). With no ending, `auto` is
+   `parse_wt` when the row's chemistry is a Parse value (`parse_v1` to `parse_v4`) or the run
+   uses `--aligner splitpipe`, and `gex` otherwise. The ending is matched exactly and in
+   lowercase (`_GEX` is not an ending). A modality written in the table wins over the ending;
+   a written `gex`, `csp`, `hto`, `vdj_t` or `vdj_b` beside a Parse chemistry stops the run.
+2. **Sample ID.** If the name ends in the ending of its modality, the ending is removed, for
+   `auto` and for a written modality alike. The ending of another modality is not removed and
+   stops the run, naming the row.
+3. **Chemistry.** `auto` means `10x_flex` when `--flex_probe_set` or `--custom_probes_csv` is
+   given, and is otherwise left to Cell Ranger's detection.
+4. **Lanes.** Rows with the same sample, modality and capture are the lanes of one library and
+   are pooled without copying. Lanes that disagree in `chemistry` or `feature_ref` stop the run,
+   naming the rows.
+5. **Captures.** The capture ID is the sample when `capture` is empty, else
+   `<sample>__<capture>`. With `--sample_map`, `sample` names the pool, and the capture ID is
+   the pool (or `<pool>__<capture>`).
+
+`--sample_map`, `--metadata` and every later check compare against these sample IDs.
+
+```csv
+sample,fastq_1,fastq_2,modality,chemistry
+PRJ042_S03_gex,fastq/PRJ042_S03_gex_S3_L001_R1_001.fastq.gz,fastq/PRJ042_S03_gex_S3_L001_R2_001.fastq.gz,auto,auto
+PRJ042_S03_csp,fastq/PRJ042_S03_csp_S4_L001_R1_001.fastq.gz,fastq/PRJ042_S03_csp_S4_L001_R2_001.fastq.gz,auto,auto
+PRJ042_S03_vdjt,fastq/PRJ042_S03_vdjt_S5_L001_R1_001.fastq.gz,fastq/PRJ042_S03_vdjt_S5_L001_R2_001.fastq.gz,auto,auto
+```
+
+This is one sample, `PRJ042_S03`, with three libraries in one capture. Two captures of one
+sample:
+
+```csv
+sample,fastq_1,fastq_2,capture
+PRJ042_S04,fastq/PRJ042_S04_c1_S9_L001_R1_001.fastq.gz,fastq/PRJ042_S04_c1_S9_L001_R2_001.fastq.gz,c1
+PRJ042_S04,fastq/PRJ042_S04_c1_S9_L002_R1_001.fastq.gz,fastq/PRJ042_S04_c1_S9_L002_R2_001.fastq.gz,c1
+PRJ042_S04,fastq/PRJ042_S04_c2_S10_L001_R1_001.fastq.gz,fastq/PRJ042_S04_c2_S10_L001_R2_001.fastq.gz,c2
+```
+
+### Rules checked at start-up
+
+- No FASTQ file appears twice: not in one column, not across the two columns, not twice in a row.
+- A `feature_ref` cell is allowed only on `csp` and `hto` rows. `--feature_ref` attaches to `csp`
+  and `hto` libraries only, and a run that has none of them refuses it. A `csp` or `hto` library
+  on Cell Ranger needs a feature reference from one of the two.
+- Parse libraries need `parse_v1` to `parse_v4`, and a Parse chemistry belongs to `parse_wt`
+  rows. A Parse run from FASTQ files needs `--parse_kit`.
+- **Species.** `--species` has no default: it comes from `--species`, else from the species
+  of the `--genome` entry, and a run without either stops (in every entry mode, since the
+  species sets the gene-name patterns of mitochondrial and other genes and the cell-cycle
+  genes).
+- A `vdj_t` or `vdj_b` library beside a gene-expression library of the same sample written with
+  a 3' chemistry (`10x_3p`, `10x_3p_v2`, `10x_3p_v3`, `10x_3p_v4`) is refused: Cell Ranger runs
+  V(D)J only with 5' or Flex. `auto` is allowed.
+- **Aligner.** `--aligner auto` uses split-pipe for Parse libraries and Cell Ranger for 10x.
+  `--aligner starsolo` takes gene-expression libraries with a versioned 10x chemistry only; it
+  refuses `csp`, `hto`, `vdj_t`, `vdj_b`, Flex, Parse, `auto` and the generic `10x_3p` and
+  `10x_5p`.
+- **STARsolo whitelist.** Each library takes the site's whitelist of its chemistry
+  (`params.starsolo_whitelists` in the site configuration), or `--starsolo_whitelist`, one file
+  that overrides it and is allowed only when the run has one versioned chemistry. A library
+  whose whitelist resolves from neither stops the run.
+- **References.** An unset aligner index is built when `--fasta` and `--gtf` resolve (as
+  parameters or from the `--genome` entry). The run stops when neither the index of the aligner
+  nor `--fasta` with `--gtf` resolves, when a `10x_flex` library on Cell Ranger has no
+  `--flex_probe_set`, and when `vdj_t` or `vdj_b` libraries on Cell Ranger have neither
+  `--cellranger_vdj_index` nor `--fasta` and `--gtf`.
+- **Contaminant screen.** `--kraken_db` is required unless `--skip_kraken` is set; a local
+  database must hold Bracken's `database<N>mers.kmer_distrib` for `--bracken_read_length` (a
+  URL is not checked). Runs from matrices or an `.h5ad` file have no contaminant screen.
+
+## Matrices (`--input_matrices`)
+
+CSV or TSV, one row per sample or pool.
+
+| Column | Required | Values | Meaning |
+|---|---|---|---|
+| `sample` | yes | ID | sample, or the pool when `--sample_map` names it |
+| `format` | yes | `10x_h5`, `10x_mtx`, `parse_dge`, `h5ad`, `counts_tsv` | format of the matrices |
+| `filtered_matrix` | yes | file or folder | matrix of the called cells |
+| `raw_matrix` | no | file or folder | matrix of every barcode; lets ambient RNA removal run |
+| `chemistry` | no | the `--input` values without `auto`, and `unknown` (default) | chemistry of the data |
+| `adt_matrix` | no | 10x `.h5`, MTX folder, or feature-by-cell `.tsv`/`.csv` (gzipped or not) | surface-protein counts kept apart |
+| `hto_matrix` | no | the same forms | hashtag counts kept apart |
+| `vdj_dir` | no | file or folder | Cell Ranger V(D)J outs folder, `filtered_contig_annotations.csv` or an AIRR table |
+| `velocity_matrix` | no | file or folder | spliced and unspliced counts (`.loom` or a folder) |
+| `assignments` | no | `.csv` | Cell Ranger's `assignment_confidence_table.csv` of a hashed pool |
+
+- **MTX folders.** The files may carry any one prefix before `matrix.mtx`, `barcodes.tsv` and
+  `features.tsv` (or the older `genes.tsv`), each gzipped or not; a folder holds exactly one such
+  set, which is checked at start-up for every MTX folder of a `10x_mtx` row. GEO deliveries
+  (`GSM..._matrix.mtx.gz`) are read as they are.
+- **Parse.** `parse_dge` is one row per biological sample, pointing at that sample's
+  `DGE_filtered` folder. A `--sample_map` with `parse_well` rows is refused with
+  `--input_matrices`.
+- **Hashed pools.** A delivery is hashed when `--sample_map` has `hto` rows for its pool, or its
+  `hto_matrix` is filled; it then needs both the `hto` sample map and `assignments`. Hashtags
+  are recognised only this way, never by their feature type.
+- No reference is required in this mode; `--gtf` is used when given.
+
+```csv
+sample,format,filtered_matrix,assignments,chemistry
+PRJ042_P01,10x_h5,matrices/PRJ042_P01.filtered_feature_bc_matrix.h5,matrices/PRJ042_P01.assignment_confidence_table.csv,10x_3p
+```
+
+## A checkpoint (`--input_h5ad`)
+
+One AnnData file of cells that passed QC, or were integrated (with `--skip_integration` its
+embeddings are used as they are), optionally with `--input_vdj_h5mu` (V(D)J) and
+`--input_prot_h5ad` (surface proteins); these two are used only with `--input_h5ad`. No
+reference is required; with `--run_cnv true` and no `--gtf`, the genes' positions must be in the
+file's gene annotation, which is checked when that step runs.
+
+## Pools: the sample map (`--sample_map`)
+
+| Column | Values | Meaning |
+|---|---|---|
+| `pool_id` | ID | a sample of `--input` (after the modality ending is removed) or of `--input_matrices` |
+| `sample` | ID | biological sample; `--metadata` names these |
+| `demux_type` | `flex_probe`, `hto`, `parse_well` | how the pool is split |
+| `barcode_id` | text | Flex probe barcode (`BC001`), hashtag feature ID (`HTO_A`) or Parse wells (`A1-A12`, `B1:C6`; two rounds joined by `__`) |
+
+Each pair of `pool_id` and `barcode_id` is unique. A sample may have several rows (several probe
+barcodes, several well ranges); they are merged into one sample. A pool is split one way.
+
+```csv
+pool_id,sample,demux_type,barcode_id
+PRJ042_P02,PRJ042_S01,flex_probe,BC001
+PRJ042_P02,PRJ042_S01,flex_probe,BC002
+PRJ042_P02,PRJ042_S02,flex_probe,BC003
+```
+
+## Design: metadata and contrasts
+
+`--metadata`: `sample`, `condition` and any covariate columns, one row per biological sample.
+It names exactly the samples of the run: the samples of `--sample_map` for pooled captures,
+otherwise the samples of the input table after the modality ending is removed. Every design
+variable is a categorical factor; values of a column used in a design match `^[A-Za-z0-9_.-]+$`.
+
+`--contrasts` (requires `--metadata`): `contrast_id`, `variable`, `reference`, `target`, and
+optional `formula` and `comparison`. Contrasts are never generated automatically; the variable
+must be a metadata column and the levels must be its values.
+
+## Subsets (`--subsets`)
+
+`subset_id`, `obs_col`, `include_values` (semicolon-separated), and `reintegrate`
+(default `true`), `run_pseudobulk` (default `true`), `run_trajectory` (default `false`), each
+`true` or `false`.
+
+## Annotation references
+
+No annotation model or reference is built into the pipeline. Each of `--celltypist_model`,
+`--singler_ref` (one file or several, comma separated), `--azimuth_ref` and `--popv_ref`
+resolves from its parameter, else from the atlas entry `--sc_atlas` of the site configuration,
+else from the site's entry `<species>_<tissue_type>` (`--species`, `--tissue_type`). An
+annotator whose reference resolves to nothing does not run. Every local path among them must
+exist.
+
+popV also reads its three Cell Ontology files from one folder, `--popv_ontology`, which serves
+every popV reference and is usually set by the site configuration; a given path must exist.
+`--popv_mode` chooses popV's prediction mode: `fast` (the default) runs the methods that need no
+rebuild over the reference; `inference` runs all of them and is far slower and needs much more
+memory.
+
+## Integration methods
+
+`--integration_methods` is a comma-separated list from `unintegrated`, `harmony`, `scvi`,
+`scanvi`, `totalvi`, `seurat_rpca` and `combat`.
+
+## GPU
+
+`--use_gpu true` (the default) runs GPU-capable steps on a GPU; with `--use_gpu false` they run
+their CPU path and request no GPU. To switch a flag off on the command line, write it out:
+`--use_gpu false`.
+
+## Running the tests
 
 ```bash
---input '[path to samplesheet file]'
+nf-test test --profile +docker --ci
 ```
 
-### Multiple runs of the same sample
-
-The `sample` identifiers have to be the same when you have re-sequenced the same sample more than once e.g. to increase sequencing depth. The pipeline will concatenate the raw reads before performing any downstream analysis. Below is an example for the same sample sequenced across 3 lanes:
-
-```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L003_R1_001.fastq.gz,AEG588A1_S1_L003_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L004_R1_001.fastq.gz,AEG588A1_S1_L004_R2_001.fastq.gz
-```
-
-### Full samplesheet
-
-The pipeline will auto-detect whether a sample is single- or paired-end using the information provided in the samplesheet. The samplesheet can have as many columns as you desire, however, there is a strict requirement for the first 3 columns to match those defined in the table below.
-
-A final samplesheet file consisting of both single- and paired-end data may look something like the one below. This is for 6 samples, where `TREATMENT_REP3` has been sequenced twice.
-
-```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP2,AEG588A2_S2_L002_R1_001.fastq.gz,AEG588A2_S2_L002_R2_001.fastq.gz
-CONTROL_REP3,AEG588A3_S3_L002_R1_001.fastq.gz,AEG588A3_S3_L002_R2_001.fastq.gz
-TREATMENT_REP1,AEG588A4_S4_L003_R1_001.fastq.gz,
-TREATMENT_REP2,AEG588A5_S5_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L004_R1_001.fastq.gz,
-```
-
-| Column    | Description                                                                                                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sample`  | Custom sample name. This entry will be identical for multiple sequencing libraries/runs from the same sample. Spaces in sample names are automatically converted to underscores (`_`). |
-| `fastq_1` | Full path to FastQ file for Illumina short reads 1. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
-| `fastq_2` | Full path to FastQ file for Illumina short reads 2. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
-
-An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
+The test profile (`-profile test`) reads placeholder inputs from MaGIC-TestData through
+`MAGIC_TESTDATA_BASE` (a checkout of that repository). Its tables hold paths relative to their
+own folder, `scrnaseq/pipeline/`, and a relative path in a samplesheet is resolved against the
+folder the run is launched from. The pipeline tests therefore pass a copy of each table with
+its paths resolved. A plain `nextflow run ... -profile test` passes the start-up checks when it
+is launched from a folder where `fastq/` and `reference/` resolve to the fixture folders (for
+example links to them); launched elsewhere, the samplesheet schema reports the missing files.
 
 ## Running the pipeline
 

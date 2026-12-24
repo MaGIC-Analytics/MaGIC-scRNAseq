@@ -1,0 +1,699 @@
+// Valid fixture tables refused or accepted by one run option: the feature reference, the STARsolo
+// whitelist and chemistry rules, the Flex probe set, the Parse kit, the references of a run from
+// FASTQ files, the contaminant screen, the entry modes and the analysis ID, the popV mode and the
+// popV ontology folder. Each start-up refusal asserts the one problem its option causes, and zero
+// tasks; the runs that pass are stub runs that write pipeline_info/ with its versions.yml files. Tables are copies with resolved paths
+// (tests/lib/FixtureTables.groovy).
+nextflow_pipeline {
+
+    name "Test run options against valid tables"
+    script "../main.nf"
+    tag "pipeline"
+    tag "run_options"
+
+    // ---------------------------------------------------------------- feature reference
+
+    test("gex_two_samples.csv - --feature_ref without a csp or hto row") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('--feature_ref is given, but --input has no csp or hto library to use it')
+        }
+    }
+
+    test("suffix_auto.csv - a csp library on Cell Ranger with no feature reference") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/suffix_auto.csv', outputDir)
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input rows 2 (sample 'PRJ042_S03', modality csp): a csp library needs a feature reference: fill its feature_ref cell or give --feature_ref")
+        }
+    }
+
+    // ---------------------------------------------------------------- STARsolo
+
+    test("chemistry_10x_versioned.csv - --starsolo_whitelist with five versioned chemistries") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/chemistry_10x_versioned.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('--starsolo_whitelist is one file for one chemistry, but --input holds the versioned 10x chemistries 10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3')
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - STARsolo with no whitelist from either source") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            // One problem per library: the two samples
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains("--input rows 1, 2 (sample 'PRJ042_S01', modality gex): no STARsolo barcode whitelist resolves for chemistry 10x_3p_v3: give --starsolo_whitelist, or set the entry '10x_3p_v3' of params.starsolo_whitelists in the site configuration")
+            assert err.contains("--input rows 3, 4 (sample 'PRJ042_S02', modality gex): no STARsolo barcode whitelist resolves for chemistry 10x_3p_v3")
+        }
+    }
+
+    test("gex_two_samples.csv - STARsolo with chemistry auto") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains("--input rows 1, 2 (sample 'PRJ042_S01', modality gex): --aligner starsolo needs a versioned 10x chemistry (10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3), not auto")
+        }
+    }
+
+    test("gex_10x_3p.csv - STARsolo with the generic 10x_3p") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/gex_10x_3p.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains("--input rows 1, 2 (sample 'PRJ042_S01', modality gex): --aligner starsolo needs a versioned 10x chemistry (10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3), not 10x_3p")
+        }
+    }
+
+    test("flex_pool.csv - STARsolo refuses 10x_flex") {
+        when {
+            params {
+                outdir     = "$outputDir"
+                input      = FixtureTables.copy('input/flex_pool.csv', outputDir)
+                sample_map = FixtureTables.path('design/sample_map_flex.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains("--input rows 1 (sample 'PRJ042_P02', modality gex): --aligner starsolo needs a versioned 10x chemistry (10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3), not 10x_flex")
+        }
+    }
+
+    test("parse_v3.csv - STARsolo refuses Parse rows") {
+        when {
+            params {
+                outdir     = "$outputDir"
+                input      = FixtureTables.copy('input/parse_v3.csv', outputDir)
+                parse_kit  = 'WT_mini'
+                sample_map = FixtureTables.path('design/sample_map_parse.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains("--input rows 1 (sample 'PRJ042_P03', modality parse_wt): --aligner starsolo takes gene-expression libraries only, not parse_wt")
+        }
+    }
+
+    // ---------------------------------------------------------------- Flex and Parse
+
+    test("flex_pool.csv - Cell Ranger without --flex_probe_set") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/flex_pool.csv', outputDir)
+                sample_map         = FixtureTables.path('design/sample_map_flex.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('10x_flex libraries on Cell Ranger need a probe set: set --flex_probe_set (genome field flex_probe_set)')
+        }
+    }
+
+    test("parse_v3.csv - a Parse run from FASTQ files without --parse_kit") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/parse_v3.csv', outputDir)
+                sample_map         = FixtureTables.path('design/sample_map_parse.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('--parse_kit is required for a run from Parse FASTQ files (for example --parse_kit WT_mini)')
+        }
+    }
+
+    // ---------------------------------------------------------------- references
+
+    test("starsolo_10x_3p_v3.csv - neither an index nor fasta and gtf") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                fasta  = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('STARsolo needs a reference: set --star_index (genome field star_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built')
+        }
+    }
+
+    test("gex_vdj_auto.csv - V(D)J on Cell Ranger with an index but no V(D)J reference or build inputs") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/gex_vdj_auto.csv', outputDir)
+                cellranger_index   = FixtureTables.path('reference')
+                fasta              = null
+                gtf                = null
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('vdj_t and vdj_b libraries on Cell Ranger need a V(D)J reference: set --cellranger_vdj_index (genome field cellranger_vdj_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built')
+        }
+    }
+
+    test("10x_h5.csv - matrix mode needs no reference; --run_cnv without --gtf only warns") {
+        options "-stub"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
+                fasta          = null
+                gtf            = null
+                run_cnv        = true
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File("${metaDir}/nextflow.log").text.contains('--run_cnv true without --gtf: copy-number inference needs the genomic position of each gene.')
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    // ---------------------------------------------------------------- contaminant screen
+
+    test("starsolo_10x_3p_v3.csv - --skip_kraken true needs no database") {
+        options "-stub"
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                skip_kraken = true
+                kraken_db   = null
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - the screen without a database") {
+        when {
+            params {
+                outdir    = "$outputDir"
+                input     = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                kraken_db = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('--kraken_db (genome field kraken_db) is required for a run from FASTQ files unless --skip_kraken is set')
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - a database without the Bracken file for the read length") {
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                bracken_read_length = 150
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('has no database150mers.kmer_distrib: Bracken cannot run with --bracken_read_length 150')
+        }
+    }
+
+    // ---------------------------------------------------------------- entry modes and IDs
+
+    test("two entry modes and a sidecar without --input_h5ad, in one message") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
+                input_prot_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains('Give exactly one of --input, --input_matrices and --input_h5ad (given: --input, --input_matrices)')
+            assert err.contains('--input_prot_h5ad belongs to an .h5ad run: it is used only with --input_h5ad')
+        }
+    }
+
+    test("no entry mode") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('Give exactly one of --input, --input_matrices and --input_h5ad (given: none)')
+        }
+    }
+
+    test("an analysis ID of 41 characters is refused by the parameter schema") {
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                analysis_id = 'PRJ042_' + 'a' * 34
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('--analysis_id')
+            assert err.contains('does not match regular expression')
+        }
+    }
+
+    test("an --sc_atlas the site configuration does not define") {
+        when {
+            params {
+                outdir   = "$outputDir"
+                input    = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                sc_atlas = 'PRJ042_ATLAS'
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains("--sc_atlas 'PRJ042_ATLAS' is not defined in params.sc_atlases")
+        }
+    }
+
+    test("the SingleR stand-in of magic-testdata given as an explicit path passes") {
+        options "-stub"
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                singler_ref = new File(FixtureTables.base()).parentFile.toString() + '/annotation/synthetic_singler_reference.rds'
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("a missing local path in a comma-separated --singler_ref") {
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                singler_ref = new File(FixtureTables.base()).parentFile.toString() + '/annotation/synthetic_singler_reference.rds,' + FixtureTables.path('reference/PRJ042_missing.rds')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("singler_ref (--singler_ref) '${FixtureTables.path('reference/PRJ042_missing.rds')}' does not exist".toString())
+        }
+    }
+
+    // ---------------------------------------------------------------- popV mode and ontology folder
+
+    test("the popV defaults: --popv_mode fast and no ontology folder - stub") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+        then {
+            def params_files = new File(params.outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
+            def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
+            assert workflow.success
+            assert params_files.size() == 1
+            assert recorded.popv_mode == 'fast'
+            assert recorded.popv_ontology == null
+        }
+    }
+
+    test("--popv_mode inference and an existing --popv_ontology folder pass - stub") {
+        options "-stub --popv_mode inference"
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                popv_ontology = FixtureTables.path('reference')
+            }
+        }
+        then {
+            def params_files = new File(params.outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
+            def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
+            assert workflow.success
+            assert recorded.popv_mode == 'inference'
+            assert recorded.popv_ontology == FixtureTables.path('reference')
+        }
+    }
+
+    test("a --popv_mode outside the list is refused by the parameter schema") {
+        when {
+            params {
+                outdir    = "$outputDir"
+                input     = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                popv_mode = 'accurate'
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('--popv_mode (accurate): Expected any of [fast, inference]')
+        }
+    }
+
+    test("a --popv_ontology folder that does not exist stops the run") {
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                popv_ontology = FixtureTables.path('reference/PRJ042_missing_ontology')
+            }
+        }
+        then {
+            // The parameter schema refuses the folder before the start-up checks run; the start-up
+            // check itself is tested in tests/functions/startup_checks.nf.test
+            def missing = FixtureTables.path('reference/PRJ042_missing_ontology')
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains("--popv_ontology (${missing}): the file or directory '${missing}' does not exist".toString())
+        }
+    }
+
+    // ---------------------------------------------------------------- species (no default)
+
+    test("gex_two_samples.csv - Cell Ranger with neither --species nor --genome") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
+                aligner = 'cellranger'
+                starsolo_whitelist = null
+                species = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("The species of the run is not known: set --species (human, mouse or other), or --genome with an entry that defines species")
+        }
+    }
+
+    test("10x_h5.csv - matrix mode with neither --species nor --genome") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
+                species = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("The species of the run is not known: set --species (human, mouse or other), or --genome with an entry that defines species")
+        }
+    }
+
+    test("--input_h5ad with neither --species nor --genome") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                species = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("The species of the run is not known: set --species (human, mouse or other), or --genome with an entry that defines species")
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - the species of the --genome entry") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                species = null
+                genome = 'PRJ042_GENOME'
+                genomes = [ PRJ042_GENOME: [ species: 'mouse', fasta: FixtureTables.path('reference/placeholder_genome.fa'), gtf: FixtureTables.path('reference/placeholder_genes.gtf') ] ]
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("10x_h5.csv - matrix mode, the species of the --genome entry") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
+                species = null
+                genome = 'PRJ042_GENOME'
+                genomes = [ PRJ042_GENOME: [ species: 'mouse' ] ]
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("--input_h5ad - the species of the --genome entry") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                species = null
+                genome = 'PRJ042_GENOME'
+                genomes = [ PRJ042_GENOME: [ species: 'mouse' ] ]
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    // ---------------------------------------------------------------- Bracken guard: FASTQ mode with the screen on only
+
+
+    test("starsolo_10x_3p_v3.csv - --skip_kraken: no Bracken file check for a read length the database lacks") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                skip_kraken = true
+                bracken_read_length = 150
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("10x_h5.csv - matrix mode: no Bracken file check") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
+                bracken_read_length = 150
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("--input_h5ad: no Bracken file check") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                bracken_read_length = 150
+            }
+        }
+        then {
+            assert workflow.success
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    // ---------------------------------------------------------------- aligners and methods
+
+
+    test("parse_v3.csv - Cell Ranger refuses Parse rows") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/parse_v3.csv', outputDir)
+                parse_kit = 'WT_mini'
+                sample_map = FixtureTables.path('design/sample_map_parse.csv')
+                aligner = 'cellranger'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input rows 1 (sample 'PRJ042_P03', modality parse_wt): --aligner cellranger does not take Parse libraries; use --aligner splitpipe or auto")
+        }
+    }
+
+    test("gex_10x_3p.csv - split-pipe refuses 10x rows") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/gex_10x_3p.csv', outputDir)
+                parse_kit = 'WT_mini'
+                aligner = 'splitpipe'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains("--input rows 1, 2 (sample 'PRJ042_S01', modality gex): --aligner splitpipe takes Parse libraries only, not chemistry 10x_3p; use --aligner cellranger or auto")
+        }
+    }
+
+    test("an integration method outside the list is refused by the parameter schema") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                integration_methods = 'harmony,bbknn'
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains("--integration_methods")
+            assert err.contains("does not match regular expression")
+        }
+    }
+}

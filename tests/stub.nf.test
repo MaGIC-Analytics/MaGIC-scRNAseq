@@ -1,0 +1,56 @@
+// Stub run of the whole pipeline with the test profile. It is the deadlock guard: a process
+// downstream of MultiQC that emitted on the versions topic would make MultiQC wait for ever, so the
+// run has a wall-clock limit: a run still going after the limit is stopped and the test fails.
+// Every assertion is on a specific path or value; nothing here snapshots the output tree.
+nextflow_pipeline {
+
+    name "Test the pipeline stub run"
+    script "../main.nf"
+    tag "pipeline"
+    tag "stub"
+
+    test("stub run of the test profile under a time limit") {
+
+        options "-stub"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+            // The limit: the stub run takes well under a minute. After it, the Nextflow process
+            // of this test (its command line names the test's own folder) is stopped and a marker
+            // file left in that folder.
+            def limit_seconds = 600
+            def test_dir      = new File(outputDir.toString()).parentFile.path
+            Thread.startDaemon {
+                sleep(limit_seconds * 1000L)
+                ProcessHandle.allProcesses()
+                    .filter { proc -> proc.info().commandLine().orElse('').contains("${test_dir}/meta/") }
+                    .forEach { proc ->
+                        new File(test_dir, 'time_limit_reached').text = "${limit_seconds}\n"
+                        proc.destroy()
+                    }
+            }
+        }
+
+        then {
+            def outdir = new File(params.outdir)
+            def names = workflow.trace.tasks().collect { t -> t.name }
+            assert !new File(new File(params.outdir).parentFile, 'time_limit_reached').exists()
+            assert workflow.success
+            assertAll(
+                // The only task: MultiQC. No vendor aligner runs, so no vendor image is pulled.
+                { assert names.size() == 1 && names[0].contains(':MULTIQC') },
+                { assert !names.any { n -> n.contains('CELLRANGER') || n.contains('SPLITPIPE') } },
+                // Published: exactly multiqc/ and pipeline_info/
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                { assert new File(outdir, 'multiqc/multiqc_report.html').isFile() },
+                // The collated versions (versions.yml of every process on the topic) and the copy MultiQC reads
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').readLines().contains('Workflow:') },
+                { assert new File(outdir, 'pipeline_info/scrnaseq_software_mqc_versions.yml').isFile() },
+                { assert outdir.toPath().resolve('pipeline_info').toFile().list().any { n -> n ==~ /params_.*\.json/ } }
+            )
+        }
+    }
+}

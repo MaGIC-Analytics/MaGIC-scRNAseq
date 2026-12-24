@@ -1,0 +1,38 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/MaGIC-Analytics/MaGIC-scRNAseq/main/assets/schema_sample_map.json",
+    "title": "magic/scrnaseq pipeline - params.sample_map schema",
+    "description": "Map of capture pools to biological samples given with --sample_map. Each pair of pool_id and barcode_id is unique; a sample may appear on several rows (several Flex probe barcodes, or several Parse well ranges), and its rows are merged into one sample.",
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "pool_id": {
+                "type": "string",
+                "pattern": "^(?!.*__)[A-Za-z0-9_.-]{1,64}$",
+                "description": "Capture pool: a sample of --input or --input_matrices (its ID after the modality ending is removed).",
+                "errorMessage": "Pool ID must be 1 to 64 characters from A-Z, a-z, 0-9, '_', '.' and '-', and must not contain '__'"
+            },
+            "sample": {
+                "type": "string",
+                "pattern": "^(?!.*__)[A-Za-z0-9_.-]{1,64}$",
+                "description": "Biological sample the barcode belongs to; --metadata names these samples.",
+                "errorMessage": "Sample ID must be 1 to 64 characters from A-Z, a-z, 0-9, '_', '.' and '-', and must not contain '__'"
+            },
+            "demux_type": {
+                "type": "string",
+                "enum": ["flex_probe", "hto", "parse_well"],
+                "description": "How the pool is split into samples: flex_probe (10x Flex probe barcodes), hto (cell hashing, as Cell Ranger assigns it), parse_well (Parse plate wells).",
+                "errorMessage": "demux_type must be one of flex_probe, hto, parse_well"
+            },
+            "barcode_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Flex probe barcode ID (for example BC001), hashtag feature ID, or Parse well specification (for example A1-A12, B1:C6; two barcode rounds joined by '__').",
+                "errorMessage": "barcode_id must not be empty"
+            }
+        },
+        "required": ["pool_id", "sample", "demux_type", "barcode_id"]
+    },
+    "uniqueEntries": ["pool_id", "barcode_id"]
+}

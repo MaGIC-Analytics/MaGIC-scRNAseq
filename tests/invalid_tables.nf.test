@@ -1,0 +1,799 @@
+// Every table of magic-testdata/scrnaseq/pipeline/invalid/ stops the run before any task, with
+// the options its README names: a schema refusal from nf-schema, or the pipeline's start-up check
+// with one message that lists every problem. A table breaks exactly one rule, so a start-up refusal
+// reports one problem (the two metadata cases report the two sides of one mismatch). Each test
+// passes a copy of the table with its paths resolved (tests/lib/FixtureTables.groovy). "Cell
+// Ranger" runs set --aligner auto and clear the test profile's --starsolo_whitelist. Nothing runs,
+// so no versions.yml is written; the assertions are on the message text and on zero tasks.
+nextflow_pipeline {
+
+    name "Test invalid input tables"
+    script "../main.nf"
+    tag "pipeline"
+    tag "invalid_tables"
+
+    test("input_bad_sample_id.csv - a space in sample") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_bad_sample_id.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'sample' (PRJ042 S01)")
+            assert err.contains("Sample ID must be 1 to 64 characters")
+        }
+    }
+
+    test("input_sample_double_underscore.csv - __ in sample") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_sample_double_underscore.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'sample' (PRJ042__S01)")
+            assert err.contains("must not contain '__'")
+        }
+    }
+
+    test("input_missing_fastq.csv - a FASTQ file that does not exist") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_missing_fastq.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'fastq_2'")
+            assert err.contains("PRJ042_S01_S1_L003_R2_001.fastq.gz")
+            assert err.contains("does not exist")
+        }
+    }
+
+    test("input_capture_bad_pattern.csv - a space in capture") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_capture_bad_pattern.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'capture' (c 1)")
+            assert err.contains("Capture must be 1 to 32 characters")
+        }
+    }
+
+    test("input_capture_double_underscore.csv - __ in capture") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_capture_double_underscore.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'capture' (c__1)")
+            assert err.contains("must not contain '__'")
+        }
+    }
+
+    test("input_modality_not_in_enum.csv - modality rna") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_modality_not_in_enum.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'modality' (rna)")
+            assert err.contains("Modality must be one of auto, gex, vdj_t, vdj_b, csp, hto, parse_wt")
+        }
+    }
+
+    test("input_chemistry_not_in_enum.csv - chemistry 10x_3p_v5") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_chemistry_not_in_enum.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'chemistry' (10x_3p_v5)")
+            assert err.contains("Chemistry must be one of auto, 10x_3p")
+        }
+    }
+
+    test("input_suffix_contradicts_modality.csv - the ending of another modality") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_suffix_contradicts_modality.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input row 1: sample 'PRJ042_S03_csp' ends in '_csp', the name ending of modality csp, but its modality is gex")
+        }
+    }
+
+    test("input_fastq_1_twice.csv - fastq_1 in two rows") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_fastq_1_twice.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("fastq/PRJ042_S01_S1_L001_R1_001.fastq.gz' is fastq_1 of row 1 and fastq_1 of row 2; no FASTQ file may appear twice")
+        }
+    }
+
+    test("input_fastq_2_twice.csv - fastq_2 in two rows") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_fastq_2_twice.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("fastq/PRJ042_S01_S1_L001_R2_001.fastq.gz' is fastq_2 of row 1 and fastq_2 of row 2; no FASTQ file may appear twice")
+        }
+    }
+
+    test("input_fastq_1_equals_fastq_2.csv - fastq_1 and fastq_2 the same file") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_fastq_1_equals_fastq_2.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input row 1: fastq_1 and fastq_2 are the same file")
+        }
+    }
+
+    test("input_feature_ref_on_gex_row.csv - a feature_ref cell on a gex row") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_feature_ref_on_gex_row.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input row 1: a feature_ref cell is allowed only on csp and hto rows; this row is gex")
+        }
+    }
+
+    test("input_feature_ref_on_vdj_row.csv - a feature_ref cell on a vdj_t row") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_feature_ref_on_vdj_row.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                metadata = FixtureTables.path('design/metadata_suffix.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input row 2: a feature_ref cell is allowed only on csp and hto rows; this row is vdj_t")
+        }
+    }
+
+    test("input_lanes_differ_in_chemistry.csv - lanes that disagree in chemistry") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_lanes_differ_in_chemistry.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input rows 1, 2: the lanes of one library (sample 'PRJ042_S01', modality gex) disagree in chemistry (10x_3p, 10x_5p)")
+        }
+    }
+
+    test("input_lanes_differ_in_feature_ref.csv - lanes that disagree in feature_ref") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_lanes_differ_in_feature_ref.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                feature_ref = FixtureTables.path('reference/feature_reference.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input rows 2, 3: the lanes of one library (sample 'PRJ042_S05', modality csp) disagree in feature_ref")
+        }
+    }
+
+    test("input_vdj_with_3p_chemistry.csv - V(D)J beside a 3' chemistry") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_vdj_with_3p_chemistry.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                metadata = FixtureTables.path('design/metadata_suffix.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input: sample 'PRJ042_S03' has a V(D)J library beside a gene-expression library with the 3' chemistry 10x_3p")
+        }
+    }
+
+    test("input_parse_auto_chemistry.csv - Parse with chemistry auto") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_parse_auto_chemistry.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                parse_kit = 'WT_mini'
+                sample_map = FixtureTables.path('design/sample_map_parse.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input rows 1 (sample 'PRJ042_P03', modality parse_wt): Parse libraries need the chemistry parse_v1, parse_v2, parse_v3 or parse_v4, not auto")
+        }
+    }
+
+    test("input_parse_chemistry_written_gex.csv - a written gex beside parse_v3") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_parse_chemistry_written_gex.csv', outputDir)
+                aligner = 'splitpipe'
+                starsolo_whitelist = null
+                parse_kit = 'WT_mini'
+                sample_map = FixtureTables.path('design/sample_map_parse.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input rows 1 (sample 'PRJ042_P03', modality gex): chemistry parse_v3 is a Parse chemistry, used only with modality parse_wt")
+        }
+    }
+
+    test("input_capture_id_65_characters.csv - a capture ID of 65 characters") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('invalid/input_capture_id_65_characters.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input rows 1: the capture ID 'PRJ042_S04_01234567890123456789__c1_01234567890123456789012345678' (<sample>__<capture>) is 65 characters; at most 64 are allowed")
+        }
+    }
+
+    test("input_matrices_format_not_in_enum.csv - format loom") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_format_not_in_enum.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'format' (loom)")
+            assert err.contains("Format must be one of 10x_h5, 10x_mtx, parse_dge, h5ad, counts_tsv")
+        }
+    }
+
+    test("input_matrices_chemistry_auto.csv - chemistry auto") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_chemistry_auto.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'chemistry' (auto)")
+            assert err.contains("Chemistry must be one of 10x_3p")
+        }
+    }
+
+    test("input_matrices_chemistry_not_in_enum.csv - chemistry 10x_3p_v5") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_chemistry_not_in_enum.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'chemistry' (10x_3p_v5)")
+            assert err.contains("Chemistry must be one of 10x_3p")
+        }
+    }
+
+    test("input_matrices_missing_matrix.csv - a matrix that does not exist") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_missing_matrix.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'filtered_matrix'")
+            assert err.contains("PRJ042_S09.filtered_feature_bc_matrix.h5")
+            assert err.contains("does not exist")
+        }
+    }
+
+    test("input_matrices_hto_sample_map_without_assignments.csv - hashed by its sample map, no assignments") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_hto_sample_map_without_assignments.csv', outputDir)
+                sample_map = FixtureTables.path('design/sample_map_hto.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input_matrices row 1: the delivery 'PRJ042_P01' is hashed (--sample_map has hto rows for it), but its assignments cell is empty")
+        }
+    }
+
+    test("input_matrices_hto_matrix_without_sample_map.csv - hashed by its hto_matrix, no sample map") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_hto_matrix_without_sample_map.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input_matrices row 1: the delivery 'PRJ042_P01' is hashed (its hto_matrix is filled), but --sample_map has no hto rows for pool 'PRJ042_P01'")
+        }
+    }
+
+    test("input_matrices_mtx_two_trios.csv - an MTX folder with two trios") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_mtx_two_trios.csv', outputDir)
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--input_matrices row 1: filtered_matrix '")
+            assert err.contains("matrices/geo_two_samples' holds 2 MTX trios (prefixes 'GSM0000000_PRJ042_S09_', 'GSM0000000_PRJ042_S10_'); an MTX folder holds exactly one")
+        }
+    }
+
+    test("input_matrices_parse_dge_with_well_map.csv - a parse_well map with matrices") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_parse_dge_with_well_map.csv', outputDir)
+                sample_map = FixtureTables.path('design/sample_map_parse.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--sample_map has parse_well rows, which --input_matrices does not take")
+        }
+    }
+
+    test("sample_map_duplicate_pair.csv - a repeated (pool_id, barcode_id) pair") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/flex_pool.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                flex_probe_set = FixtureTables.path('reference/custom_probes.csv')
+                sample_map = FixtureTables.path('invalid/sample_map_duplicate_pair.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Detected duplicate entries")
+            assert err.contains("pool_id:PRJ042_P02")
+            assert err.contains("barcode_id:BC001")
+        }
+    }
+
+    test("sample_map_demux_type_not_in_enum.csv - demux_type genotype") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/hto_pool.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                feature_ref = FixtureTables.path('reference/feature_reference.csv')
+                sample_map = FixtureTables.path('invalid/sample_map_demux_type_not_in_enum.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'demux_type' (genotype)")
+            assert err.contains("demux_type must be one of flex_probe, hto, parse_well")
+        }
+    }
+
+    test("sample_map_pool_double_underscore.csv - __ in pool_id") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/hto_pool.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                feature_ref = FixtureTables.path('reference/feature_reference.csv')
+                sample_map = FixtureTables.path('invalid/sample_map_pool_double_underscore.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'pool_id' (PRJ042__P01)")
+            assert err.contains("must not contain '__'")
+        }
+    }
+
+    test("sample_map_sample_double_underscore.csv - __ in sample") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/hto_pool.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                feature_ref = FixtureTables.path('reference/feature_reference.csv')
+                sample_map = FixtureTables.path('invalid/sample_map_sample_double_underscore.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'sample' (PRJ042__S11)")
+            assert err.contains("must not contain '__'")
+        }
+    }
+
+    test("sample_map_unknown_pool.csv - a pool in no input") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/hto_pool.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                feature_ref = FixtureTables.path('reference/feature_reference.csv')
+                sample_map = FixtureTables.path('invalid/sample_map_unknown_pool.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--sample_map: pool 'PRJ042_P09' is not a sample of --input (after the modality ending is removed)")
+        }
+    }
+
+    test("metadata_pool_ids.csv - the pool instead of its samples") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/hto_pool.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                feature_ref = FixtureTables.path('reference/feature_reference.csv')
+                sample_map = FixtureTables.path('design/sample_map_hto.csv')
+                metadata = FixtureTables.path('invalid/metadata_pool_ids.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains("Samples of the run missing from --metadata: PRJ042_S11, PRJ042_S12")
+            assert err.contains("Samples in --metadata that the run does not have: PRJ042_P01")
+        }
+    }
+
+    test("metadata_suffixed_ids.csv - a library name instead of the canonical sample") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/suffix_auto.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                feature_ref = FixtureTables.path('reference/feature_reference.csv')
+                metadata = FixtureTables.path('invalid/metadata_suffixed_ids.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains("Samples of the run missing from --metadata: PRJ042_S03")
+            assert err.contains("Samples in --metadata that the run does not have: PRJ042_S03_gex")
+        }
+    }
+
+    test("metadata_sample_double_underscore.csv - __ in sample") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                metadata = FixtureTables.path('invalid/metadata_sample_double_underscore.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'sample' (PRJ042__S01)")
+            assert err.contains("must not contain '__'")
+        }
+    }
+
+    test("contrasts_level_missing.csv - a target level that is not in the metadata") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                metadata = FixtureTables.path('design/metadata.csv')
+                contrasts = FixtureTables.path('invalid/contrasts_level_missing.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("'stimulated' (contrast 'stimulated_vs_control') is not a level of metadata column 'condition'")
+        }
+    }
+
+    test("contrasts_unknown_variable.csv - a variable that is not a metadata column") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
+                aligner = 'auto'
+                starsolo_whitelist = null
+                metadata = FixtureTables.path('design/metadata.csv')
+                contrasts = FixtureTables.path('invalid/contrasts_unknown_variable.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("'genotype' (variable of contrast 'mutant_vs_wildtype') is not a column of --metadata")
+        }
+    }
+
+    test("subsets_bad_id.csv - a space in subset_id") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                subsets = FixtureTables.path('invalid/subsets_bad_id.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'subset_id' (T NK)")
+            assert err.contains("Subset ID must be 1 to 64 characters")
+        }
+    }
+
+    test("subsets_double_underscore.csv - __ in subset_id") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                subsets = FixtureTables.path('invalid/subsets_double_underscore.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'subset_id' (T__NK)")
+            assert err.contains("must not contain '__'")
+        }
+    }
+
+    test("subsets_bad_boolean.csv - reintegrate yes") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                subsets = FixtureTables.path('invalid/subsets_bad_boolean.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert !err.contains('The run cannot start')
+            assert err.contains("Error for field 'reintegrate' (yes)")
+            assert err.contains("reintegrate must be true or false")
+        }
+    }
+
+    test("subsets_id_60_characters.csv - <analysis_id>__<subset_id> over 64 characters") {
+        when {
+            params {
+                outdir = "$outputDir"
+                input = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                subsets = FixtureTables.path('invalid/subsets_id_60_characters.csv')
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--subsets row 1: 'magic_scrnaseq__T_NK_subset_012345678901234567890123456789012345678901234567' (<analysis_id>__<subset_id>) is 76 characters; at most 64 are allowed")
+        }
+    }
+
+}

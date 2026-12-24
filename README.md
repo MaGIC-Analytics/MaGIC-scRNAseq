@@ -2,71 +2,126 @@
 
 ## Introduction
 
-**magic/scrnaseq** is a bioinformatics pipeline that ...
+**magic/scrnaseq** is the single-cell and single-nucleus RNA-seq pipeline of the Molecular and
+Genomics Informatics Core (MaGIC) (Nextflow DSL2, built on nf-core components and the MaGIC
+module library). It takes 10x Genomics data (3' and 5' gene expression, Flex, cell surface
+protein, cell hashing, T- and B-cell receptor V(D)J) and Parse Biosciences data, from reads or
+from matrices quantified elsewhere, to annotated, integrated cells and reports.
 
-<!-- TODO nf-core:
-   Complete this sentence with a 2-3 sentence summary of what types of data the pipeline ingests, a brief overview of the
-   major pipeline sections and the types of output it produces. You're giving an overview to someone new
-   to nf-core here, in 15-20 seconds. For an example, see https://github.com/nf-core/rnaseq/blob/master/README.md#introduction
--->
+> [!IMPORTANT]
+> **Under construction.** This version (0.1.0dev) checks its inputs and parameters and writes the
+> MultiQC report and `pipeline_info/`; no analysis step exists yet. Every run ends after the
+> start-up checks and MultiQC, and says so in its log. The parameters, the input tables and their
+> rules are complete and documented below and in [docs/usage.md](docs/usage.md).
 
-<!-- TODO nf-core: Include a figure that guides the user through the major workflow steps. Many nf-core
-     workflows use the "tube map" design for that. See https://nf-co.re/docs/community/brand/workflow-schematics#examples for examples.   -->
-<!-- TODO nf-core: Fill in short bullet-pointed list of the default steps in the pipeline -->2. Present QC for raw reads ([`MultiQC`](http://multiqc.info/))
+## Three ways in
 
-## Usage
+Give exactly one of these; the run stops at start-up otherwise.
 
-> [!NOTE]
-> If you are new to Nextflow and nf-core, please refer to [this page](https://nf-co.re/docs/get_started/environment_setup/overview) on how to set-up Nextflow. Make sure to [test your setup](https://nf-co.re/docs/get_started/run-your-first-pipeline) with `-profile test` before running the workflow on actual data.
+| Entry | Parameter | What it holds |
+|---|---|---|
+| Reads | `--input` | a samplesheet of FASTQ files, one row per lane of a library ([`assets/schema_input.json`](assets/schema_input.json)) |
+| Matrices | `--input_matrices` | a table of count matrices quantified elsewhere: 10x `.h5`, 10x or GEO MTX folders, Parse `DGE_filtered` folders, `.h5ad` files or count tables ([`assets/schema_matrices.json`](assets/schema_matrices.json)) |
+| A checkpoint | `--input_h5ad` | one AnnData file of cells that passed QC or were integrated, optionally with `--input_vdj_h5mu` and `--input_prot_h5ad` |
 
-<!-- TODO nf-core: Describe the minimum required steps to execute the pipeline, e.g. how to prepare samplesheets.
-     Explain what rows and columns represent. For instance (please edit as appropriate):
+Optional tables: `--sample_map` splits capture pools into biological samples
+([`assets/schema_sample_map.json`](assets/schema_sample_map.json)), `--metadata` and `--contrasts`
+describe the design ([`assets/schema_metadata.json`](assets/schema_metadata.json),
+[`assets/schema_contrasts.json`](assets/schema_contrasts.json)), `--subsets` names cell subsets to
+analyse again ([`assets/schema_subsets.json`](assets/schema_subsets.json)).
 
-First, prepare a samplesheet with your input data that looks as follows:
+## The samplesheet (`--input`)
 
-`samplesheet.csv`:
+Columns: `sample`, `fastq_1`, `fastq_2` (required), `modality`, `chemistry`, `feature_ref`,
+`capture` (optional; a table without them is valid).
 
 ```csv
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
+sample,fastq_1,fastq_2,modality,chemistry
+PRJ042_S01_gex,fastq/PRJ042_S01_gex_S1_L001_R1_001.fastq.gz,fastq/PRJ042_S01_gex_S1_L001_R2_001.fastq.gz,auto,10x_5p
+PRJ042_S01_gex,fastq/PRJ042_S01_gex_S1_L002_R1_001.fastq.gz,fastq/PRJ042_S01_gex_S1_L002_R2_001.fastq.gz,auto,10x_5p
+PRJ042_S01_vdjt,fastq/PRJ042_S01_vdjt_S2_L001_R1_001.fastq.gz,fastq/PRJ042_S01_vdjt_S2_L001_R2_001.fastq.gz,auto,auto
 ```
 
-Each row represents a fastq file (single-end) or a pair of fastq files (paired end).
+The rules, applied in this order before any other check:
 
--->
+1. **Modality.** With `auto` (the default), a sample name ending in `_gex`, `_csp`, `_hto`,
+   `_vdjt` or `_vdjb` sets the modality (`gex`, `csp`, `hto`, `vdj_t`, `vdj_b`); a name without
+   one is `parse_wt` when its chemistry is a Parse value or the run uses split-pipe, and `gex`
+   otherwise. Endings are matched exactly and in lowercase: `_GEX` is not an ending. A
+   modality written in the table wins over the ending; a written `gex`, `csp`, `hto`, `vdj_t`
+   or `vdj_b` beside a Parse chemistry stops the run.
+2. **Sample ID.** The ending of the library's modality is removed: `PRJ042_S01_gex` and
+   `PRJ042_S01_vdjt` above are two libraries of the sample `PRJ042_S01`. A name ending in the
+   ending of another modality (`PRJ042_S03_csp` written as `gex`) stops the run.
+3. **Chemistry.** `auto` (the default) means 10x Flex when `--flex_probe_set` or
+   `--custom_probes_csv` is given, and is otherwise detected by Cell Ranger. Parse libraries
+   need `parse_v1` to `parse_v4`, and a Parse run from FASTQ files needs `--parse_kit`. STARsolo
+   needs a versioned 10x value (`10x_3p_v2`, `10x_3p_v3`, `10x_3p_v4`, `10x_5p_v2`,
+   `10x_5p_v3`). A V(D)J library beside a gene-expression library of the same sample written
+   with a 3' chemistry stops the run: Cell Ranger runs V(D)J only with 5' or Flex.
+4. **Lanes.** Rows with the same sample, modality and capture are the lanes of one library; they
+   must agree in `chemistry` and `feature_ref`. No FASTQ file may appear twice.
+5. **Captures.** One capture per sample, unless the `capture` column names several: the capture
+   ID is then `<sample>__<capture>`, at most 64 characters. With `--sample_map`, `sample` names
+   the pool.
 
-Now, you can run the pipeline using:
+IDs match `^[A-Za-z0-9_.-]{1,64}$` and never contain `__`, which joins IDs. `fastq_1` and
+`fastq_2` are read 1 and read 2 as delivered: for 10x, read 1 holds the barcode and UMI and read
+2 the cDNA; for Parse it is the other way round. A `feature_ref` cell is allowed only on `csp`
+and `hto` rows; `--feature_ref` sets the feature reference of the whole run for those rows.
 
-<!-- TODO nf-core: update the following command to include all required parameters for a minimal example -->
+The full rules, the matrix table, the sample map and the design tables are in
+[docs/usage.md](docs/usage.md).
+
+## Quick start
 
 ```bash
-nextflow run magic/scrnaseq \
-   -profile <docker/singularity/.../institute> \
+nextflow run MaGIC-Analytics/MaGIC-scRNAseq \
+   -profile <docker/apptainer/.../institute> \
    --input samplesheet.csv \
+   --genome <key of the site configuration> \
+   --species human \
    --outdir <OUTDIR>
 ```
+
+The species has no default: it comes from `--species`, else from the `--genome` entry, and a
+run without either stops at start-up. It sets the gene-name patterns of mitochondrial and other
+genes and the cell-cycle genes, so a wrong default would give wrong QC.
+
+References, annotation atlases and STARsolo whitelists of a site are defined in its private
+configuration and loaded with `-c`; an explicit parameter (`--fasta`, `--gtf`,
+`--cellranger_index`, ...) wins over the `--genome` entry.
 
 > [!WARNING]
 > Please provide pipeline parameters via the CLI or Nextflow `-params-file` option. Custom config files including those provided by the `-c` Nextflow option can be used to provide any configuration _**except for parameters**_; see [docs](https://nf-co.re/docs/running/run-pipelines#using-parameter-files).
 
+## Outputs
+
+`multiqc/` and `pipeline_info/` (see [docs/output.md](docs/output.md)).
+
+## Tests
+
+```bash
+nf-test test --profile +docker --ci
+```
+
+The test profile (`-profile test`) uses placeholder inputs from
+[MaGIC-TestData](https://github.com/MaGIC-Analytics/MaGIC-TestData) (`scrnaseq/pipeline/`): they
+pass every start-up check, and the run ends after MultiQC. `MAGIC_TESTDATA_BASE` points at a
+checkout of that repository. The fixture tables hold paths relative to their own folder, which
+are resolved against the launch folder: the tests pass copies with resolved paths, and a plain
+`-profile test` run passes start-up when launched from a folder where `fastq/` and
+`reference/` resolve (see [docs/usage.md](docs/usage.md#running-the-tests)).
+
 ## Credits
 
-magic/scrnaseq was originally written by Molecular and Genomics Informatics Core (MaGIC).
-
-We thank the following people for their extensive assistance in the development of this pipeline:
-
-<!-- TODO nf-core: If applicable, make list of people who have also contributed -->
+magic/scrnaseq is written by the Molecular and Genomics Informatics Core (MaGIC).
 
 ## Contributions and Support
 
 If you would like to contribute to this pipeline, please see the [contributing guidelines](docs/CONTRIBUTING.md).
 
 ## Citations
-
-<!-- TODO nf-core: Add citation for pipeline after first release. Uncomment lines below and update Zenodo doi and badge at the top of this file. -->
-<!-- If you use magic/scrnaseq for your analysis, please cite it using the following doi: [10.5281/zenodo.XXXXXX](https://doi.org/10.5281/zenodo.XXXXXX) -->
-
-
 
 This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE).
 

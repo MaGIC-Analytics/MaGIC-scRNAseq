@@ -1,0 +1,97 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/MaGIC-Analytics/MaGIC-scRNAseq/main/assets/schema_matrices.json",
+    "title": "magic/scrnaseq pipeline - params.input_matrices schema",
+    "description": "Table of count matrices given with --input_matrices, one row per sample or capture pool. An MTX folder may carry any one file-name prefix before matrix.mtx, barcodes.tsv and features.tsv (or the older genes.tsv), each gzipped or not, as long as the folder holds exactly one such set. A delivery is hashed when --sample_map has hto rows for its pool or its hto_matrix is filled; it then needs both an hto sample map and the assignments file.",
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "sample": {
+                "type": "string",
+                "pattern": "^(?!.*__)[A-Za-z0-9_.-]{1,64}$",
+                "description": "Biological sample, or the pool when --sample_map names it as a pool_id.",
+                "errorMessage": "Sample ID must be 1 to 64 characters from A-Z, a-z, 0-9, '_', '.' and '-', and must not contain '__'"
+            },
+            "format": {
+                "type": "string",
+                "enum": ["10x_h5", "10x_mtx", "parse_dge", "h5ad", "counts_tsv"],
+                "description": "Format of filtered_matrix and raw_matrix: 10x_h5 (10x HDF5 file), 10x_mtx (10x or GEO MTX folder), parse_dge (one sample's Parse DGE_filtered folder), h5ad (one sample's AnnData file), counts_tsv (gene-by-cell table, .tsv or .csv, gzipped or not).",
+                "errorMessage": "Format must be one of 10x_h5, 10x_mtx, parse_dge, h5ad, counts_tsv"
+            },
+            "filtered_matrix": {
+                "type": "string",
+                "format": "path",
+                "exists": true,
+                "description": "Matrix of the called cells: a file or folder in the row's format.",
+                "errorMessage": "filtered_matrix must be an existing file or folder"
+            },
+            "raw_matrix": {
+                "type": "string",
+                "format": "path",
+                "exists": true,
+                "description": "Matrix of every barcode or well, called or not, in the row's format. It lets ambient RNA removal and dsb run on a matrix delivery.",
+                "errorMessage": "raw_matrix must be an existing file or folder"
+            },
+            "chemistry": {
+                "type": "string",
+                "default": "unknown",
+                "enum": [
+                    "10x_3p",
+                    "10x_5p",
+                    "10x_3p_v2",
+                    "10x_3p_v3",
+                    "10x_3p_v4",
+                    "10x_5p_v2",
+                    "10x_5p_v3",
+                    "10x_flex",
+                    "parse_v1",
+                    "parse_v2",
+                    "parse_v3",
+                    "parse_v4",
+                    "unknown"
+                ],
+                "description": "Chemistry the matrix was made with: 10x_3p or 10x_5p (10x 3' or 5' gene expression); 10x_3p_v2 (3' v2); 10x_3p_v3 (Next GEM 3' v3); 10x_3p_v4 (GEM-X 3' v4); 10x_5p_v2 (Next GEM 5' v2); 10x_5p_v3 (GEM-X 5' v3); 10x_flex (10x Flex, fixed RNA profiling); parse_v1 to parse_v4 (Parse Evercode chemistry version 1 to 4); unknown (not known; the default).",
+                "errorMessage": "Chemistry must be one of 10x_3p, 10x_5p, 10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3, 10x_flex, parse_v1, parse_v2, parse_v3, parse_v4, unknown"
+            },
+            "adt_matrix": {
+                "type": "string",
+                "format": "path",
+                "exists": true,
+                "description": "Surface-protein counts kept apart from filtered_matrix: a 10x .h5 file, an MTX folder, or a feature-by-cell table (.tsv or .csv, gzipped or not).",
+                "errorMessage": "adt_matrix must be an existing file or folder"
+            },
+            "hto_matrix": {
+                "type": "string",
+                "format": "path",
+                "exists": true,
+                "description": "Hashtag counts kept apart from filtered_matrix: a 10x .h5 file, an MTX folder, or a feature-by-cell table (.tsv or .csv, gzipped or not). Filling it marks the delivery as hashed.",
+                "errorMessage": "hto_matrix must be an existing file or folder"
+            },
+            "vdj_dir": {
+                "type": "string",
+                "format": "path",
+                "exists": true,
+                "description": "V(D)J results: a Cell Ranger V(D)J outs folder, a filtered_contig_annotations.csv file or an AIRR rearrangement .tsv file.",
+                "errorMessage": "vdj_dir must be an existing file or folder"
+            },
+            "velocity_matrix": {
+                "type": "string",
+                "format": "path",
+                "exists": true,
+                "description": "Spliced and unspliced counts for RNA velocity: a .loom file or a folder of spliced and unspliced matrices.",
+                "errorMessage": "velocity_matrix must be an existing file or folder"
+            },
+            "assignments": {
+                "type": "string",
+                "format": "file-path",
+                "exists": true,
+                "pattern": "^\\S+\\.csv$",
+                "description": "Cell Ranger's hashtag assignment table (assignment_confidence_table.csv) of a hashed pool.",
+                "errorMessage": "assignments must be an existing '.csv' file without spaces in its path"
+            }
+        },
+        "required": ["sample", "format", "filtered_matrix"]
+    },
+    "uniqueEntries": ["sample"]
+}

@@ -1,0 +1,412 @@
+// Normalisation of the --input rows: modality from the name ending, canonical sample ID,
+// chemistry, lanes and captures, in that order, and the capture_meta each capture gets. The
+// functions run no pipeline, so this file lives in tests/functions/, which nf-core lint's
+// nf_test_content check does not scan. Rows are plain maps as readSchemaTable() gives them
+// (an empty cell is []); FASTQ values are text, which the functions only carry along.
+nextflow_function {
+
+    name "Test the normalisation of --input rows"
+    script "../../subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf"
+    tag "functions"
+    tag "normalise_input"
+
+    // ---------------------------------------------------------------- rule 1: modality
+
+    test("modality - auto takes the lowercase name ending") {
+        function "resolveModality"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_S03_vdjt'
+                input[1] = 'auto'
+                input[2] = 'auto'
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'vdj_t'
+        }
+    }
+
+    test("modality - an uppercase ending is no ending: gex") {
+        function "resolveModality"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_S06_GEX'
+                input[1] = []
+                input[2] = []
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'gex'
+        }
+    }
+
+    test("modality - a written modality wins over the ending") {
+        function "resolveModality"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_S03_csp'
+                input[1] = 'gex'
+                input[2] = 'auto'
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'gex'
+        }
+    }
+
+    test("modality - auto without an ending is parse_wt with a Parse chemistry") {
+        function "resolveModality"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_P03'
+                input[1] = []
+                input[2] = 'parse_v3'
+                input[3] = 'auto'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'parse_wt'
+        }
+    }
+
+    test("modality - auto without an ending is parse_wt when the aligner is split-pipe") {
+        function "resolveModality"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_P03'
+                input[1] = 'auto'
+                input[2] = 'auto'
+                input[3] = 'splitpipe'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'parse_wt'
+        }
+    }
+
+    test("modality - a name ending wins over a Parse chemistry; no ending and a 10x chemistry is gex") {
+        function "normaliseInputRows"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_P03_gex', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'auto', chemistry: 'parse_v3', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S01', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: [], chemistry: '10x_3p', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_P04', fastq_1: 'c1.fastq.gz', fastq_2: 'c2.fastq.gz', modality: [], chemistry: 'parse_v4', feature_ref: [], capture: [] ],
+                ]
+                input[1] = [ aligner: 'auto' ]
+                input[2] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problems == []
+            assert function.result.captures.collect { c -> [ c[0].id, c[1][0].modality, c[0].aligner ] } ==
+                [ [ 'PRJ042_P03', 'gex', 'splitpipe' ], [ 'PRJ042_S01', 'gex', 'cellranger' ], [ 'PRJ042_P04', 'parse_wt', 'splitpipe' ] ]
+        }
+    }
+
+    // ---------------------------------------------------------------- rule 2: canonical sample
+
+    test("canonical sample - the ending of the resolved modality is removed, also when written") {
+        function "canonicalSample"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_S03_hto'
+                input[1] = 'hto'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ 'PRJ042_S03', null ]
+        }
+    }
+
+    test("canonical sample - the ending of another modality is kept and is a problem") {
+        function "canonicalSample"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_S03_csp'
+                input[1] = 'gex'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0] == 'PRJ042_S03_csp'
+            assert function.result[1].contains("ends in '_csp', the name ending of modality csp, but its modality is gex")
+        }
+    }
+
+    test("canonical sample - parse_wt has no ending: a gex ending on it is a problem") {
+        function "canonicalSample"
+        when {
+            function {
+                """
+                input[0] = 'PRJ042_P03_gex'
+                input[1] = 'parse_wt'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[1].contains("the name ending of modality gex, but its modality is parse_wt")
+        }
+    }
+
+    // ---------------------------------------------------------------- rule 3: chemistry
+
+    test("chemistry - auto means 10x_flex when a probe set or custom probes are given") {
+        function "resolveChemistry"
+        when {
+            function {
+                """
+                input[0] = []
+                input[1] = true
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == '10x_flex'
+        }
+    }
+
+    test("chemistry - auto stays auto without them; a written value stays") {
+        function "normaliseInputRows"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a_R1.fastq.gz', fastq_2: 'a_R2.fastq.gz', modality: 'auto', chemistry: 'auto',      feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S02', fastq_1: 'b_R1.fastq.gz', fastq_2: 'b_R2.fastq.gz', modality: 'auto', chemistry: '10x_5p_v3', feature_ref: [], capture: [] ],
+                ]
+                input[1] = [ aligner: 'auto' ]
+                input[2] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problems == []
+            assert function.result.captures.collect { c -> c[0] } == [
+                [ id: 'PRJ042_S01', chemistry: 'auto',      aligner: 'cellranger', pool_type: 'none' ],
+                [ id: 'PRJ042_S02', chemistry: '10x_5p_v3', aligner: 'cellranger', pool_type: 'none' ],
+            ]
+        }
+    }
+
+    // ------------------------------------------------- rules 1 to 5 together: one capture, four libraries
+
+    test("rules 1 to 5 - suffixed libraries of one sample form one capture of four libraries") {
+        function "normaliseInputRows"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_S03_gex',  fastq_1: 'g_R1.fastq.gz', fastq_2: 'g_R2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S03_csp',  fastq_1: 'c_R1.fastq.gz', fastq_2: 'c_R2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S03_vdjt', fastq_1: 't_R1.fastq.gz', fastq_2: 't_R2.fastq.gz', modality: 'vdj_t', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 4, sample: 'PRJ042_S03_vdjb', fastq_1: 'b_R1.fastq.gz', fastq_2: 'b_R2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                ]
+                input[1] = [ aligner: 'auto', feature_ref: '/refs/feature_reference.csv' ]
+                input[2] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def captures = function.result.captures
+            assert function.result.problems == []
+            assert captures.size() == 1
+            assert captures[0][0] == [ id: 'PRJ042_S03', chemistry: 'auto', aligner: 'cellranger', pool_type: 'none' ]
+            assert captures[0][1].collect { lib -> [ lib.sample, lib.modality ] } ==
+                [ [ 'PRJ042_S03', 'gex' ], [ 'PRJ042_S03', 'csp' ], [ 'PRJ042_S03', 'vdj_t' ], [ 'PRJ042_S03', 'vdj_b' ] ]
+            // --feature_ref attaches to the csp library only
+            assert captures[0][1].collect { lib -> lib.feature_ref } == [ null, '/refs/feature_reference.csv', null, null ]
+        }
+    }
+
+    // ---------------------------------------------------------------- rule 4: lanes
+
+    test("lanes - rows of one library are its lanes, in row order") {
+        function "normaliseInputRows"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'L1_R1.fastq.gz', fastq_2: 'L1_R2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S02', fastq_1: 'M1_R1.fastq.gz', fastq_2: 'M1_R2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S01', fastq_1: 'L2_R1.fastq.gz', fastq_2: 'L2_R2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                ]
+                input[1] = [ aligner: 'starsolo' ]
+                input[2] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def captures = function.result.captures
+            assert function.result.problems == []
+            assert captures.collect { c -> c[0].id } == [ 'PRJ042_S01', 'PRJ042_S02' ]
+            assert captures[0][0] == [ id: 'PRJ042_S01', chemistry: '10x_3p_v3', aligner: 'starsolo', pool_type: 'none' ]
+            assert captures[0][1].size() == 1
+            assert captures[0][1][0].lanes == [
+                [ row: 1, fastq_1: 'L1_R1.fastq.gz', fastq_2: 'L1_R2.fastq.gz' ],
+                [ row: 3, fastq_1: 'L2_R1.fastq.gz', fastq_2: 'L2_R2.fastq.gz' ],
+            ]
+        }
+    }
+
+    test("lanes - lanes that disagree in chemistry or in feature_ref are problems naming the rows") {
+        function "normaliseInputRows"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_3p', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S01', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'gex', chemistry: '10x_5p', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S05_csp', fastq_1: 'c1.fastq.gz', fastq_2: 'c2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: '/refs/a.csv', capture: [] ],
+                    [ row: 4, sample: 'PRJ042_S05_csp', fastq_1: 'd1.fastq.gz', fastq_2: 'd2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: '/refs/b.csv', capture: [] ],
+                ]
+                input[1] = [ aligner: 'auto' ]
+                input[2] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def problems = function.result.problems
+            assert problems.size() == 2
+            assert problems[0].startsWith("--input rows 1, 2: the lanes of one library (sample 'PRJ042_S01', modality gex) disagree in chemistry (10x_3p, 10x_5p)")
+            assert problems[1].startsWith("--input rows 3, 4: the lanes of one library (sample 'PRJ042_S05', modality csp) disagree in feature_ref")
+        }
+    }
+
+    // ---------------------------------------------------------------- rule 5: captures
+
+    test("captures - the capture column gives <sample>__<capture>; 64 characters pass, 65 do not") {
+        function "normaliseInputRows"
+        when {
+            function {
+                """
+                def s30 = 'PRJ042_S04_' + 'a' * 19
+                def s31 = 'PRJ042_S04_' + 'a' * 20
+                def c32 = 'c' * 32
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_S04', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: 'c1' ],
+                    [ row: 2, sample: 'PRJ042_S04', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: 'c2' ],
+                    [ row: 3, sample: s30, fastq_1: 'c1.fastq.gz', fastq_2: 'c2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: c32 ],
+                    [ row: 4, sample: s31, fastq_1: 'd1.fastq.gz', fastq_2: 'd2.fastq.gz', modality: [], chemistry: [], feature_ref: [], capture: c32 ],
+                ]
+                input[1] = [ aligner: 'auto' ]
+                input[2] = [:]
+                """
+            }
+        }
+        then {
+            assert function.success
+            def ids = function.result.captures.collect { c -> c[0].id }
+            assert ids[0..1] == [ 'PRJ042_S04__c1', 'PRJ042_S04__c2' ]
+            assert ids[2].length() == 64 && ids[3].length() == 65
+            assert function.result.problems.size() == 1
+            assert function.result.problems[0].startsWith('--input rows 4: the capture ID')
+            assert function.result.problems[0].contains('is 65 characters; at most 64 are allowed')
+        }
+    }
+
+    test("captures - a pool of the sample map gets its pool_type; Parse gets split-pipe under auto") {
+        function "normaliseInputRows"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_P03', fastq_1: 'p1.fastq.gz', fastq_2: 'p2.fastq.gz', modality: 'parse_wt', chemistry: 'parse_v3', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_P01_gex', fastq_1: 'g1.fastq.gz', fastq_2: 'g2.fastq.gz', modality: 'auto', chemistry: '10x_3p', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_P01_hto', fastq_1: 'h1.fastq.gz', fastq_2: 'h2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                ]
+                input[1] = [ aligner: 'auto' ]
+                input[2] = [ PRJ042_P03: 'parse_well', PRJ042_P01: 'hto' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problems == []
+            // The capture's chemistry is that of its gene-expression library
+            assert function.result.captures.collect { c -> c[0] } == [
+                [ id: 'PRJ042_P03', chemistry: 'parse_v3', aligner: 'splitpipe',  pool_type: 'parse_well' ],
+                [ id: 'PRJ042_P01', chemistry: '10x_3p',   aligner: 'cellranger', pool_type: 'hto' ],
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- sample map and matrices
+
+    test("sample map - one demux_type per pool") {
+        function "samplemapPoolTypes"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, pool_id: 'PRJ042_P01', sample: 'PRJ042_S11', demux_type: 'hto', barcode_id: 'HTO_A' ],
+                    [ row: 2, pool_id: 'PRJ042_P01', sample: 'PRJ042_S12', demux_type: 'flex_probe', barcode_id: 'BC001' ],
+                    [ row: 3, pool_id: 'PRJ042_P02', sample: 'PRJ042_S01', demux_type: 'flex_probe', barcode_id: 'BC001' ],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0] == [ PRJ042_P01: 'hto', PRJ042_P02: 'flex_probe' ]
+            assert function.result[1] == [ "--sample_map: pool 'PRJ042_P01' has rows of more than one demux_type (hto, flex_probe); a pool is split one way" ]
+        }
+    }
+
+    test("matrices - one capture per row, chemistry unknown when empty, aligner none") {
+        function "normaliseMatrixRows"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ row: 1, sample: 'PRJ042_S02', format: '10x_mtx', filtered_matrix: '/m/S02', raw_matrix: [], chemistry: 'unknown', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 2, sample: 'PRJ042_P01', format: '10x_h5', filtered_matrix: '/m/P01.h5', raw_matrix: [], chemistry: '10x_3p', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: '/m/a.csv' ],
+                ]
+                input[1] = [ PRJ042_P01: 'hto' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.collect { item -> item[0] } == [
+                [ id: 'PRJ042_S02', chemistry: 'unknown', aligner: 'none', pool_type: 'none' ],
+                [ id: 'PRJ042_P01', chemistry: '10x_3p',  aligner: 'none', pool_type: 'hto' ],
+            ]
+            assert function.result[1][1].assignments == '/m/a.csv'
+            assert function.result[0][1].raw_matrix == null
+            assert !function.result[0][1].containsKey('row')
+        }
+    }
+}

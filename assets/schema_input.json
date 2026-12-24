@@ -1,33 +1,77 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/magic/scrnaseq/master/assets/schema_input.json",
+    "$id": "https://raw.githubusercontent.com/MaGIC-Analytics/MaGIC-scRNAseq/main/assets/schema_input.json",
     "title": "magic/scrnaseq pipeline - params.input schema",
-    "description": "Schema for the file provided with params.input",
+    "description": "Samplesheet of FASTQ libraries given with --input. One row per lane of a library. Rows with the same canonical sample, modality and capture are the lanes of one library and must agree in chemistry and feature_ref. With --sample_map, sample names the capture pool.",
     "type": "array",
     "items": {
         "type": "object",
         "properties": {
             "sample": {
                 "type": "string",
-                "pattern": "^\\S+$",
-                "errorMessage": "Sample name must be provided and cannot contain spaces",
-                "meta": ["id"]
+                "pattern": "^(?!.*__)[A-Za-z0-9_.-]{1,64}$",
+                "description": "Biological sample, or the pool when --sample_map names it as a pool_id. With modality auto, a name ending in _gex, _csp, _hto, _vdjt or _vdjb (lowercase) sets the modality, and that ending is removed to give the sample's ID.",
+                "errorMessage": "Sample ID must be 1 to 64 characters from A-Z, a-z, 0-9, '_', '.' and '-', and must not contain '__'"
             },
             "fastq_1": {
                 "type": "string",
                 "format": "file-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 1 must be provided, cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "pattern": "^\\S+\\.f(ast)?q\\.gz$",
+                "description": "Read 1 as delivered. For 10x libraries it holds the cell barcode and UMI; for Parse libraries it holds the cDNA.",
+                "errorMessage": "FastQ file for read 1 must be provided (local path or URL), cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
             },
             "fastq_2": {
                 "type": "string",
                 "format": "file-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 2 cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "pattern": "^\\S+\\.f(ast)?q\\.gz$",
+                "description": "Read 2 as delivered. For 10x libraries it holds the cDNA, probe, feature-barcode or V(D)J read; for Parse libraries it holds the barcodes and UMI.",
+                "errorMessage": "FastQ file for read 2 must be provided (local path or URL), cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+            },
+            "modality": {
+                "type": "string",
+                "default": "auto",
+                "enum": ["auto", "gex", "vdj_t", "vdj_b", "csp", "hto", "parse_wt"],
+                "description": "Library type: auto (from the sample-name ending, gene expression without one), gex (gene expression), vdj_t (T-cell receptor), vdj_b (B-cell receptor), csp (cell surface protein), hto (cell hashing), parse_wt (Parse whole transcriptome). A value written here wins over the name ending.",
+                "errorMessage": "Modality must be one of auto, gex, vdj_t, vdj_b, csp, hto, parse_wt"
+            },
+            "chemistry": {
+                "type": "string",
+                "default": "auto",
+                "enum": [
+                    "auto",
+                    "10x_3p",
+                    "10x_5p",
+                    "10x_3p_v2",
+                    "10x_3p_v3",
+                    "10x_3p_v4",
+                    "10x_5p_v2",
+                    "10x_5p_v3",
+                    "10x_flex",
+                    "parse_v1",
+                    "parse_v2",
+                    "parse_v3",
+                    "parse_v4"
+                ],
+                "description": "Capture chemistry: auto (10x Flex when --flex_probe_set or --custom_probes_csv is given, otherwise detected by Cell Ranger); 10x_3p or 10x_5p (10x 3' or 5' gene expression, version detected by Cell Ranger); 10x_3p_v2 (3' v2); 10x_3p_v3 (Next GEM 3' v3); 10x_3p_v4 (GEM-X 3' v4); 10x_5p_v2 (Next GEM 5' v2); 10x_5p_v3 (GEM-X 5' v3); 10x_flex (10x Flex, fixed RNA profiling); parse_v1 to parse_v4 (Parse Evercode chemistry version 1 to 4). STARsolo needs one of the versioned 10x values; Parse libraries need a parse value.",
+                "errorMessage": "Chemistry must be one of auto, 10x_3p, 10x_5p, 10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3, 10x_flex, parse_v1, parse_v2, parse_v3, parse_v4"
+            },
+            "feature_ref": {
+                "type": "string",
+                "format": "file-path",
+                "exists": true,
+                "pattern": "^\\S+\\.csv$",
+                "description": "Feature reference CSV of this library, for csp and hto libraries only; it replaces the run's --feature_ref for this library.",
+                "errorMessage": "Feature reference must be an existing '.csv' file without spaces in its path"
+            },
+            "capture": {
+                "type": "string",
+                "pattern": "^(?!.*__)[A-Za-z0-9_.-]{1,32}$",
+                "description": "Capture (GEM well or channel) of the sample, for a sample loaded on more than one capture. Empty means one capture per sample; the capture's ID is then the sample, otherwise <sample>__<capture>.",
+                "errorMessage": "Capture must be 1 to 32 characters from A-Z, a-z, 0-9, '_', '.' and '-', and must not contain '__'"
             }
         },
-        "required": ["sample", "fastq_1"]
+        "required": ["sample", "fastq_1", "fastq_2"]
     }
 }

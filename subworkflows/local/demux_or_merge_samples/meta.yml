@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "demux_or_merge_samples"
+description: |
+  The boundary between captures and biological samples. Takes the per-capture channels, each item
+  keyed by its capture_meta, and emits one item per biological sample with its sample object. A
+  capture that holds one sample passes through; a pool is split by its assignments and the sample
+  map; a sample with cells from several captures is merged. No step writes a sample object yet:
+  the inputs are accepted and the output channel is empty.
+keywords:
+  - demultiplexing
+  - samples
+  - captures
+components: []
+input:
+  - ch_counts:
+      description: Channel [ capture_meta, filtered.h5ad, unfiltered.h5ad or [] ], capture_meta = [ id, chemistry, aligner, pool_type ]
+  - ch_denoised:
+      description: Channel [ capture_meta, carrier ], the ambient-removal output of each capture
+  - ch_doublets:
+      description: Channel [ capture_meta, doublets.tsv ], the doublet calls of each capture
+  - ch_assignments:
+      description: Channel [ capture_meta, assignments.tsv ] (barcode, sample, call), pools only
+  - ch_splice:
+      description: Channel [ capture_meta, splice archive ], only with --run_velocity
+output:
+  - samples:
+      description: Channel [ sample_meta, sample.h5ad ], one item per biological sample, sample_meta = [ id, chemistry ]
+authors:
+  - "Molecular and Genomics Informatics Core (MaGIC)"
+maintainers:
+  - "Molecular and Genomics Informatics Core (MaGIC)"

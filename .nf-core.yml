@@ -15,6 +15,10 @@ lint:
     - assets/email_template.txt
     - docs/README.md
     - docs/CONTRIBUTING.md
+    - LICENSE
+    - .github/workflows/branch.yml
+    - .github/workflows/linting.yml
+    - .github/workflows/pr-comment.yml
   nextflow_config:
     - manifest.name
     - manifest.homePage
@@ -41,6 +45,10 @@ lint:
     - conf/igenomes.config
     - conf/igenomes.config
     - conf/igenomes_ignored.config
+    - .github/workflows/branch.yml
+    - .github/workflows/linting.yml
+    - .github/workflows/nf-test.yml
+    - .github/workflows/pr-comment.yml
   readme:
     - nextflow_badge
     - nfcore_template_badge

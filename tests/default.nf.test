@@ -1,32 +1,36 @@
+// The test profile as it is, without stub: the placeholder inputs pass every start-up check and the
+// run ends after MultiQC, which it says in its log. Assertions are on specific paths and values;
+// nothing snapshots the output tree. The table is a copy with resolved paths
+// (tests/lib/FixtureTables.groovy), because its paths are relative to the fixture folder.
 nextflow_pipeline {
 
     name "Test pipeline"
     script "../main.nf"
     tag "pipeline"
+    tag "default"
 
     test("-profile test") {
 
         when {
             params {
                 outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
             }
         }
 
         then {
-            // stable_path: All files + folders in ${params.outdir}/ with a stable path (including file name)
-            def stable_path = getAllFilesFromDir(params.outdir, relative: true, includeDir: true, ignore: ['pipeline_info/*.{html,json,txt}'])
-            // stable_content: All files in ${params.outdir}/ with stable content
-            def stable_content = getAllFilesFromDir(params.outdir, ignoreFile: 'tests/.nftignore')
+            def outdir = new File(params.outdir)
+            def report = new File(outdir, 'multiqc/multiqc_report.html')
             assert workflow.success
             assertAll(
-                { assert snapshot(
-                    // pipeline versions.yml file for multiqc from which Nextflow version is removed because we test pipelines on multiple Nextflow versions
-                    removeNextflowVersion("$outputDir/pipeline_info/scrnaseq_software_mqc_versions.yml"),
-                    // All stable path name, with a relative path
-                    stable_path,
-                    // All files with stable contents
-                    stable_content
-                ).match() }
+                // log lines are in the run's own log, not in workflow.stdout
+                { assert new File("${metaDir}/nextflow.log").text.contains('no analysis step exists in this version yet, so the run ends after the start-up checks and MultiQC') },
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                { assert report.isFile() && report.text.contains('MaGIC scRNA-seq QC report') },
+                { assert new File(outdir, 'multiqc/multiqc_data/multiqc_data.json').isFile() },
+                // pipeline_info/software_versions.yml: the pipeline and Nextflow versions (no
+                // process before MultiQC emits a versions.yml yet)
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('magic/scrnaseq: v0.1.0dev') }
             )
         }
     }

@@ -1,0 +1,256 @@
+// Resolution of site assets and references, and the two chemistry enums. An annotation asset
+// resolves from its parameter, then the --sc_atlas entry, then the entry <species>_<tissue_type>,
+// then to nothing; a STARsolo whitelist from --starsolo_whitelist, then the site map by chemistry;
+// a reference key from its parameter, then the --genome entry. Plain values only.
+nextflow_function {
+
+    name "Test asset, whitelist and reference resolution"
+    script "../../subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf"
+    tag "functions"
+    tag "resolution"
+
+    // ---------------------------------------------------------------- annotation assets
+
+    test("asset - the parameter wins over both atlas entries") {
+        function "resolveAsset"
+        when {
+            function {
+                """
+                input[0] = [ celltypist_model: '/models/explicit.pkl', sc_atlas: 'PRJ042_ATLAS', species: 'human', tissue_type: 'immune',
+                             sc_atlases: [ PRJ042_ATLAS: [ celltypist_model: '/models/atlas.pkl' ], human_immune: [ celltypist_model: '/models/default.pkl' ] ] ]
+                input[1] = 'celltypist_model'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ '/models/explicit.pkl', '--celltypist_model' ]
+        }
+    }
+
+    test("asset - the --sc_atlas entry wins over <species>_<tissue_type>") {
+        function "resolveAsset"
+        when {
+            function {
+                """
+                input[0] = [ celltypist_model: null, sc_atlas: 'PRJ042_ATLAS', species: 'human', tissue_type: 'immune',
+                             sc_atlases: [ PRJ042_ATLAS: [ celltypist_model: '/models/atlas.pkl' ], human_immune: [ celltypist_model: '/models/default.pkl' ] ] ]
+                input[1] = 'celltypist_model'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ '/models/atlas.pkl', '--sc_atlas PRJ042_ATLAS' ]
+        }
+    }
+
+    test("asset - the entry <species>_<tissue_type> when the --sc_atlas entry lacks the field") {
+        function "resolveAsset"
+        when {
+            function {
+                """
+                input[0] = [ singler_ref: null, sc_atlas: 'PRJ042_ATLAS', species: 'mouse', tissue_type: 'brain',
+                             sc_atlases: [ PRJ042_ATLAS: [ singler_ref: null ], mouse_brain: [ singler_ref: '/refs/a.rds,/refs/b.rds' ] ] ]
+                input[1] = 'singler_ref'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ '/refs/a.rds,/refs/b.rds', 'atlas entry mouse_brain' ]
+        }
+    }
+
+    test("asset - nothing when no source has it (the annotator is skipped)") {
+        function "resolveAsset"
+        when {
+            function {
+                """
+                input[0] = [ popv_ref: null, sc_atlas: null, species: 'human', tissue_type: 'general',
+                             sc_atlases: [ human_general: [ popv_ref: null ] ] ]
+                input[1] = 'popv_ref'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ null, null ]
+        }
+    }
+
+    // ---------------------------------------------------------------- whitelists
+
+    test("whitelist - --starsolo_whitelist overrides the site map") {
+        function "resolveWhitelist"
+        when {
+            function {
+                """
+                input[0] = [ starsolo_whitelist: '/wl/mine.txt', starsolo_whitelists: [ '10x_3p_v3': '/wl/3M-february-2018_TRU.txt.gz' ] ]
+                input[1] = '10x_3p_v3'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ '/wl/mine.txt', '--starsolo_whitelist' ]
+        }
+    }
+
+    test("whitelist - the site map by chemistry, nothing for a chemistry it lacks") {
+        function "resolveWhitelist"
+        when {
+            function {
+                """
+                input[0] = [ starsolo_whitelist: null, starsolo_whitelists: [ '10x_3p_v3': '/wl/3M-february-2018_TRU.txt.gz', '10x_5p_v3': null ] ]
+                input[1] = '10x_5p_v3'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ null, null ]
+        }
+    }
+
+    // ---------------------------------------------------------------- references
+
+    test("references - a parameter wins over the genome entry, the entry fills the rest") {
+        function "resolveReferences"
+        when {
+            function {
+                """
+                input[0] = [ genome: 'PRJ042_GENOME', fasta: '/ref/mine.fa', star_index: null,
+                             genomes: [ PRJ042_GENOME: [ fasta: '/ref/entry.fa', gtf: '/ref/entry.gtf', star_index: '/ref/star', cellranger_index: null, species: 'mouse' ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [
+                fasta: '/ref/mine.fa', gtf: '/ref/entry.gtf', cellranger_index: null, cellranger_vdj_index: null,
+                star_index: '/ref/star', splitpipe_index: null, flex_probe_set: null, kraken_db: null,
+            ]
+        }
+    }
+
+    // ---------------------------------------------------------------- species
+
+    test("species - --species wins over the genome entry") {
+        function "resolveSpecies"
+        when {
+            function {
+                """
+                input[0] = [ species: 'mouse', genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'human' ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'mouse'
+        }
+    }
+
+    test("species - the genome entry when --species is not set") {
+        function "resolveSpecies"
+        when {
+            function {
+                """
+                input[0] = [ species: null, genome: 'PRJ042_GENOME', genomes: [ PRJ042_GENOME: [ species: 'mouse' ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'mouse'
+        }
+    }
+
+    test("species - nothing without either: no default") {
+        function "resolveSpecies"
+        when {
+            function {
+                """
+                input[0] = [ species: null, genome: null, genomes: [:] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("asset - the default entry takes the species of the genome entry") {
+        function "resolveAsset"
+        when {
+            function {
+                """
+                input[0] = [ singler_ref: null, sc_atlas: null, species: null, tissue_type: 'general', genome: 'PRJ042_GENOME',
+                             genomes: [ PRJ042_GENOME: [ species: 'mouse' ] ],
+                             sc_atlases: [ human_general: [ singler_ref: '/refs/human.rds' ], mouse_general: [ singler_ref: '/refs/mouse.rds' ] ] ]
+                input[1] = 'singler_ref'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ '/refs/mouse.rds', 'atlas entry mouse_general' ]
+        }
+    }
+
+    // ---------------------------------------------------------------- MTX folders of the fixtures
+
+    test("MTX trios - one trio in each valid fixture folder, two in the refused one") {
+        function "mtxTrios"
+        when {
+            function {
+                """
+                input[0] = (System.getenv('MAGIC_TESTDATA_BASE') ?: '${projectDir}/../magic-testdata') + '/scrnaseq/pipeline/matrices/geo_two_samples'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.keySet().sort() == [ 'GSM0000000_PRJ042_S09_', 'GSM0000000_PRJ042_S10_' ]
+        }
+    }
+
+    test("MTX trios - an unprefixed folder with uncompressed files and genes.tsv") {
+        function "mtxTrios"
+        when {
+            function {
+                """
+                input[0] = (System.getenv('MAGIC_TESTDATA_BASE') ?: '${projectDir}/../magic-testdata') + '/scrnaseq/pipeline/matrices/PRJ042_S07_mtx_uncompressed'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.keySet().toList() == [ '' ]
+            assert function.result[''] == [ matrix: [ 'matrix.mtx' ], barcodes: [ 'barcodes.tsv' ], features: [ 'genes.tsv' ] ]
+        }
+    }
+
+    // ---------------------------------------------------------------- the two chemistry enums
+
+    test("chemistry enums - --input and --input_matrices differ in exactly auto and unknown") {
+        function "schemaEnum"
+        when {
+            function {
+                """
+                input[0] = '${projectDir}/assets/schema_input.json'
+                input[1] = 'chemistry'
+                """
+            }
+        }
+        then {
+            assert function.success
+            def input_enum = function.result
+            def matrices_enum = new groovy.json.JsonSlurper().parse(new File("${projectDir}/assets/schema_matrices.json")).items.properties.chemistry.enum
+            assert (input_enum - matrices_enum) == [ 'auto' ]
+            assert (matrices_enum - input_enum) == [ 'unknown' ]
+            assert input_enum.size() == 13 && matrices_enum.size() == 13
+        }
+    }
+}
