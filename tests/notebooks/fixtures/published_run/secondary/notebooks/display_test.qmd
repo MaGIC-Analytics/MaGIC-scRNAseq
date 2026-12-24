@@ -1,0 +1,95 @@
+---
+title: Display test
+jupyter:
+  jupytext:
+    text_representation:
+      extension: .qmd
+      format_name: quarto
+  kernelspec:
+    display_name: MaGIC Python scRNA-seq (magic-py-sc-core)
+    language: python
+    name: magic-py-sc-core
+---
+
+
+```{python}
+#| label: setup
+#| echo: false
+import matplotlib.pyplot as plt
+import numpy as np
+import plotly.graph_objects as go
+from itables import show
+
+import magic_notebook as mn
+
+nb = mn.magic_open("display_test.params.yml")
+conv = nb.conv
+groups = mn.magic_groups(nb)
+ann = mn.magic_bundle(nb, "annotation", ok_only=True)
+cells = mn.magic_artifact_data(ann, "cell_types")
+```
+
+## Status of the modules
+
+```{python}
+#| label: status
+#| echo: false
+mn.TagList(mn.magic_status_note(nb, "integration"), mn.magic_status_note(nb, "composition"), mn.magic_module_warnings(nb, "annotation"))
+```
+
+## Cells per cell type
+
+```{python}
+#| label: cell-types
+totals = cells.groupby("cell_type", sort=True)["n_cells"].sum()
+fig = go.Figure(go.Bar(x=list(totals.index), y=list(totals.values), hovertemplate="%{x}: %{y} cells<extra></extra>"))
+fig.update_layout(height=320)
+static = mn.magic_png(lambda: plt.bar(list(totals.index), list(totals.values)), 6, 3, "Cells per cell type", conv)
+mn.magic_figure(id="annotation.counts", interactive=fig, static=static, title="Cells per cell type",
+                caption="Summed over samples.", static_label="Static version")
+```
+
+```{python}
+#| label: cell-type-table
+#| echo: false
+mn.magic_artifact_table(ann, mn.magic_artifacts(ann, "cell_types")[0], conv)
+```
+
+## Pseudobulk contrasts
+
+```{python}
+#| label: contrasts
+def pane(member, view, cid):
+    res = mn.magic_artifact_data(mn.magic_bundle(view, "deseq2"), "results", contrast=cid)
+    fig = go.Figure(go.Scatter(x=res["log2FoldChange"], y=-np.log10(res["padj"]), mode="markers", text=res["gene_name"]))
+    fig.update_layout(height=300, title=member.id + " " + cid)
+    return mn.TagList(mn.magic_contrast_line(mn.magic_contrasts(view), cid),
+                      mn.magic_figure(id="volcano." + member.id + "." + cid, interactive=fig))
+
+
+mn.magic_cell_type_contrast_tabs(nb, groups["pseudobulk"], pane)
+```
+
+## A table shown the ordinary way
+
+```{python}
+#| label: show-table
+show(cells)
+```
+
+## Files of the result folder
+
+```{python}
+#| label: files
+#| echo: false
+mn.TagList(mn.magic_files(nb, ["annotation"]), mn.magic_footer(nb))
+```
+
+## Extend this analysis
+
+The cell below is a starting point: edit it or add cells after it.
+
+```{python}
+#| label: extend-example
+cells.groupby("cell_type")["n_cells"].sum()
+```

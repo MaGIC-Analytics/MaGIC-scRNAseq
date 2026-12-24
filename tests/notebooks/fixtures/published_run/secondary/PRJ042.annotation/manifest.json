@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.2",
+  "module": "annotation",
+  "analysis_id": "PRJ042",
+  "status": "ok",
+  "status_reason": null,
+  "params": {
+    "seed": 42
+  },
+  "artifacts": [
+    {
+      "id": "annotation.cell_types",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042.cell_types.tsv",
+      "section": "annotation",
+      "kind": "cell_types",
+      "contrast_id": null,
+      "title": "Cells per cell type",
+      "caption": "One row per cell type and sample."
+    },
+    {
+      "id": "annotation.wide",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042.wide.tsv",
+      "section": "annotation",
+      "kind": "wide",
+      "contrast_id": null,
+      "title": "A wide table",
+      "caption": "Thirty-one columns."
+    },
+    {
+      "id": "annotation.umap.png",
+      "type": "figure",
+      "format": "png",
+      "path": "plots/PRJ042.umap.png",
+      "section": "annotation",
+      "kind": "umap",
+      "contrast_id": null,
+      "title": "Embedding by cell type",
+      "caption": "Cells coloured by their annotated cell type."
+    },
+    {
+      "id": "annotation.umap.pdf",
+      "type": "figure",
+      "format": "pdf",
+      "path": "plots/PRJ042.umap.pdf",
+      "section": "annotation",
+      "kind": "umap",
+      "contrast_id": null,
+      "title": "Embedding by cell type",
+      "caption": "PDF version."
+    }
+  ],
+  "metrics": {
+    "n_cells": 4000
+  },
+  "warnings": [
+    "low_cell_count:PRJ042_S02",
+    "label_transfer_partial"
+  ]
+}

@@ -1,0 +1,33 @@
+---
+title: Text first
+jupyter:
+  jupytext:
+    text_representation:
+      extension: .qmd
+      format_name: quarto
+  kernelspec:
+    display_name: MaGIC Python scRNA-seq (magic-py-sc-core)
+    language: python
+    name: magic-py-sc-core
+---
+
+This page starts with text. It draws one interactive figure and one table through the helper.
+
+```{python}
+#| label: setup
+import pandas as pd
+import plotly.graph_objects as go
+from itables import show
+
+import magic_notebook as mn
+
+nb = mn.magic_open("text_first.params.yml")
+go.Figure(go.Scatter(x=[1, 2, 3], y=[3, 1, 2], mode="markers")).show()
+```
+
+## Table
+
+```{python}
+#| label: table
+show(pd.DataFrame({"x": [1, 2, 3], "y": [3, 1, 2]}))
+```

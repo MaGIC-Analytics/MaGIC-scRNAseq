@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.2",
+  "module": "deseq2",
+  "analysis_id": "PRJ042__t_cell",
+  "status": "ok",
+  "status_reason": null,
+  "params": {
+    "alpha": 0.05,
+    "lfc_threshold": 0,
+    "shrink": "apeglm",
+    "batch_col": null,
+    "input_type": "counts",
+    "min_count": 10,
+    "min_samples": 2,
+    "seed": 42
+  },
+  "artifacts": [
+    {
+      "id": "deseq2.contrasts_resolved",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042__t_cell.contrasts_resolved.tsv",
+      "section": "deseq2",
+      "kind": "contrasts_resolved",
+      "contrast_id": null,
+      "title": "Contrasts",
+      "caption": "The contrasts as resolved."
+    },
+    {
+      "id": "deseq2.results.A_vs_B",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042__t_cell.A_vs_B.results.tsv",
+      "section": "deseq2",
+      "kind": "results",
+      "contrast_id": "A_vs_B",
+      "title": "Results of A_vs_B",
+      "caption": "DESeq2 results."
+    }
+  ],
+  "metrics": {
+    "contrasts": [
+      {
+        "contrast_id": "A_vs_B",
+        "n_tested": 1200,
+        "n_up": 20,
+        "n_down": 18
+      }
+    ]
+  },
+  "warnings": []
+}

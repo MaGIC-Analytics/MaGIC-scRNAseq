@@ -1,0 +1,3 @@
+contrast_id	variable	reference	target	comparison	resolved_formula	note
+A_vs_B	group	B	A		~ group	
+C_vs_B	group	B	C		~ group	

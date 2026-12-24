@@ -1,0 +1,7 @@
+cell_type	sample	n_cells	fraction	ontology_term
+b_cell	PRJ042_S01	107	0.026750	CL:0000236 B cell, from the immune reference
+b_cell	PRJ042_S02	207	0.051750	CL:0000236 B cell, from the immune reference
+NK_cell	PRJ042_S01	307	0.076750	CL:0000623 natural killer cell
+NK_cell	PRJ042_S02	407	0.101750	CL:0000623 natural killer cell
+t_cell	PRJ042_S01	507	0.126750	CL:0000084 T cell / alpha-beta T cell, mature
+t_cell	PRJ042_S02	607	0.151750	CL:0000084 T cell / alpha-beta T cell, mature

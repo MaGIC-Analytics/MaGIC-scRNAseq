@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.2",
+  "module": "composition",
+  "analysis_id": "PRJ042",
+  "status": "skipped",
+  "status_reason": "single_sample_cohort",
+  "params": {
+    "seed": 42
+  },
+  "artifacts": [],
+  "metrics": {},
+  "warnings": []
+}

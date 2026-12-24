@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.2",
+  "module": "deseq2",
+  "analysis_id": "PRJ042__b_cell",
+  "status": "ok",
+  "status_reason": null,
+  "params": {
+    "alpha": 0.05,
+    "lfc_threshold": 0,
+    "shrink": "apeglm",
+    "batch_col": null,
+    "input_type": "counts",
+    "min_count": 10,
+    "min_samples": 2,
+    "seed": 42
+  },
+  "artifacts": [
+    {
+      "id": "deseq2.contrasts_resolved",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042__b_cell.contrasts_resolved.tsv",
+      "section": "deseq2",
+      "kind": "contrasts_resolved",
+      "contrast_id": null,
+      "title": "Contrasts",
+      "caption": "The contrasts as resolved."
+    },
+    {
+      "id": "deseq2.results.A_vs_B",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042__b_cell.A_vs_B.results.tsv",
+      "section": "deseq2",
+      "kind": "results",
+      "contrast_id": "A_vs_B",
+      "title": "Results of A_vs_B",
+      "caption": "DESeq2 results."
+    },
+    {
+      "id": "deseq2.results.C_vs_B",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042__b_cell.C_vs_B.results.tsv",
+      "section": "deseq2",
+      "kind": "results",
+      "contrast_id": "C_vs_B",
+      "title": "Results of C_vs_B",
+      "caption": "DESeq2 results."
+    },
+    {
+      "id": "deseq2.samples_removed",
+      "type": "table",
+      "format": "tsv",
+      "path": "tables/PRJ042__b_cell.samples_removed.tsv",
+      "section": "deseq2",
+      "kind": "samples_removed",
+      "contrast_id": null,
+      "title": "Samples removed",
+      "caption": "Samples without counts."
+    }
+  ],
+  "metrics": {
+    "contrasts": [
+      {
+        "contrast_id": "A_vs_B",
+        "n_tested": 1200,
+        "n_up": 12,
+        "n_down": 7
+      },
+      {
+        "contrast_id": "C_vs_B",
+        "n_tested": 1200,
+        "n_up": 5,
+        "n_down": 9
+      }
+    ]
+  },
+  "warnings": [
+    "samples_missing_from_matrix:1",
+    "low_replication:A_vs_B"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.2",
+  "module": "integration",
+  "analysis_id": "PRJ042",
+  "status": "empty",
+  "status_reason": "too_few_cells",
+  "params": {
+    "seed": 42
+  },
+  "artifacts": [],
+  "metrics": {},
+  "warnings": []
+}

@@ -1,0 +1,13 @@
+"stage": "display_test"
+"analysis_id": "PRJ042"
+"bundles":
+  "annotation": "../PRJ042.annotation"
+  "composition": "../PRJ042.composition"
+  "integration": "../PRJ042.integration"
+"primary": []
+"bundle_groups":
+  "pseudobulk":
+    "deseq2":
+      - "../pseudobulk/PRJ042__NK_cell.deseq2"
+      - "../pseudobulk/PRJ042__b_cell.deseq2"
+      - "../pseudobulk/PRJ042__t_cell.deseq2"
