@@ -100,13 +100,45 @@ PRJ042_S04,fastq/PRJ042_S04_c2_S10_L001_R1_001.fastq.gz,fastq/PRJ042_S04_c2_S10_
   that overrides it and is allowed only when the run has one versioned chemistry. A library
   whose whitelist resolves from neither stops the run.
 - **References.** An unset aligner index is built when `--fasta` and `--gtf` resolve (as
-  parameters or from the `--genome` entry). The run stops when neither the index of the aligner
+  parameters or from the `--genome` entry). A `--genome` entry gives the STARsolo index in its
+  field `starsolo_index`; its `star_index` field (a bulk RNA-seq index on an unfiltered GTF) is
+  never used, and `--star_index` wins over the entry. A given STAR index needs a GTF
+  (`--gtf`, genome field `gtf`; `--fasta` is not needed): the gene table and the check of the
+  index are made from it, and without one the run stops at start-up. The run stops when neither the index of the aligner
   nor `--fasta` with `--gtf` resolves, when a `10x_flex` library on Cell Ranger has no
   `--flex_probe_set`, and when `vdj_t` or `vdj_b` libraries on Cell Ranger have neither
-  `--cellranger_vdj_index` nor `--fasta` and `--gtf`.
+  `--cellranger_vdj_index` nor `--fasta` and `--gtf`. `--extra_fasta` needs `--fasta` and
+  `--gtf`, and `--extra_gtf` needs `--extra_fasta`.
+- **Reference preparation.** In a run from FASTQ files that builds an index, the GTF is
+  filtered by biotype first: a gene is kept when at least one of its transcripts is
+  protein-coding, lncRNA or an IG/TR gene or pseudogene type (gene and transcript type both) and
+  is not a readthrough or PAR transcript; readthrough transcripts of kept genes are removed too,
+  and the gene record of such a gene shrinks to the span of what remains. So readthrough
+  transcripts and pseudogenes do not turn reads of a gene into multi-gene reads, which are not
+  counted. `--skip_gtf_filter` uses the GTF as it is (needed for a GTF without `gene_type` or
+  `gene_biotype` attributes, which otherwise stops the run). `--extra_fasta` records (transgenes, reporters) are appended to the
+  genome after the filter and are never filtered; their GTF records come from `--extra_gtf`,
+  or each record becomes one gene over its whole length (`gene_id` and `gene_name` the record's
+  name, `gene_type` `protein_coding`). A record name or gene ID that the genome or GTF already
+  has stops the run. One GTF serves every index and the gene table, so all aligners count the
+  same genes. A given `--star_index` or `--cellranger_index` is used as it is, unless
+  `--extra_fasta` is given: the index is then built again, and the log says so. When every
+  aligner of the run has its index, nothing is filtered or built: the gene table comes from the
+  Cell Ranger reference's own `genes/genes.gtf.gz`, or else from `--gtf`. Beside a given STAR
+  index alone, `--gtf` is read through the same biotype filter in memory (unless
+  `--skip_gtf_filter`), so the table equals the one of the run that built the index, and the
+  table is cut to the genes of the index, with one information line giving the count of genes
+  left out. An index that holds genes the filter removes (an index built for bulk RNA-seq, for
+  example) stops the run, as do genes of the index that the GTF lacks. When the table also
+  serves a Cell Ranger reference it is not cut, and genes the STAR index lacks are a warning. The added genes and
+  the IDs listed in `--exogenous_features` are the exogenous features of the run.
 - **Contaminant screen.** `--kraken_db` is required unless `--skip_kraken` is set; a local
   database must hold Bracken's `database<N>mers.kmer_distrib` for `--bracken_read_length` (a
-  URL is not checked). Runs from matrices or an `.h5ad` file have no contaminant screen.
+  URL is not checked at start-up; an archive is checked after it is unpacked). Runs from
+  matrices or an `.h5ad` file have no contaminant screen. The screen takes the cDNA read of
+  each gene-expression library (read 2 of 10x libraries, `fastq_1` of Parse libraries) and one
+  subsample of `--kraken_subsample_n` reads over all its lanes, seeded with `--seed`; `csp`,
+  `hto`, `vdj_t` and `vdj_b` libraries are not screened. FastQC runs on every library.
 
 ## Matrices (`--input_matrices`)
 

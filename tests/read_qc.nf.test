@@ -1,0 +1,137 @@
+// Read QC and the contaminant screen in whole runs, without stub: FastQC on every library, the
+// screen on the cDNA read of the gene-expression libraries with the test profile's sarscov2
+// Kraken2 + Bracken test database, and what MultiQC and the output folder show of them.
+// Assertions are on specific paths and values; nothing snapshots the output tree. Tables are
+// copies with resolved paths (tests/lib/FixtureTables.groovy); the positive control of the last
+// test is tests/fixtures/contaminant_screen/positive_control_R2.fastq.gz (see its README.md).
+nextflow_pipeline {
+
+    name "Test the read QC and the contaminant screen"
+    script "../main.nf"
+    tag "pipeline"
+    tag "read_qc"
+
+    // The two samples of magic-testdata/scrnaseq/pbmc_tiny/, two lanes each, as --input lines
+    def tinyFastq = { String name -> FixtureTables.path("../pbmc_tiny/fastq/${name}") }
+    def tinyRows = { ->
+        [ [ 'PRJ043_S01', 'S1' ], [ 'PRJ043_S02', 'S2' ] ].collectMany { sample, number ->
+            [ 'L001', 'L002' ].collect { lane ->
+                "${sample},${tinyFastq("${sample}_${number}_${lane}_R1_001.fastq.gz")},${tinyFastq("${sample}_${number}_${lane}_R2_001.fastq.gz")},gex,10x_3p_v3".toString()
+            }
+        }
+    }
+    // A tab-separated MultiQC data file as a list of maps
+    def mqcTable = { Object f ->
+        def lines = new File(f.toString()).readLines()
+        def header = lines[0].split('\t', -1) as List
+        lines.drop(1).collect { line -> [ header, line.split('\t', -1) as List ].transpose().collectEntries { kv -> [ (kv[0]): kv[1] ] } }
+    }
+    def taskNames = { wf -> wf.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] } }
+    def screenTasks = [ 'POOLED_SUBSAMPLE', 'KRAKEN2_KRAKEN2', 'BRACKEN_BRACKEN', 'KRAKEN_SCREEN_TABLE', 'UNTAR_KRAKEN_DB',
+                        'KRAKENTOOLS_KREPORT2KRONA', 'KRONA_SAMPLE', 'KRONA_COMBINED' ]
+
+    test("--skip_kraken true: FastQC only") {
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                skip_kraken = true
+            }
+        }
+        then {
+            def outdir = new File(params.outdir)
+            def data = new File(outdir, 'multiqc/multiqc_data')
+            def names = taskNames(workflow)
+            assert workflow.success
+            assertAll(
+                // One FastQC task per library (two libraries of two lanes), no task of the screen
+                { assert names.count { n -> n == 'FASTQC' } == 2 },
+                { assert !names.any { n -> n in screenTasks } },
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                // MultiQC: the FastQC reports by library, lane and read; no Kraken section
+                { assert mqcTable(new File(data, 'multiqc_fastqc.txt')).collect { row -> row.Sample }.sort() == [
+                    'PRJ042_S01_gex_lane1_R1', 'PRJ042_S01_gex_lane1_R2', 'PRJ042_S01_gex_lane2_R1', 'PRJ042_S01_gex_lane2_R2',
+                    'PRJ042_S02_gex_lane1_R1', 'PRJ042_S02_gex_lane1_R2', 'PRJ042_S02_gex_lane2_R1', 'PRJ042_S02_gex_lane2_R2' ] },
+                { assert !data.list().any { n -> n.contains('kraken') } },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('fastqc: ') }
+            )
+        }
+    }
+
+    test("the screen on the two-lane libraries of pbmc_tiny") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.write('pbmc_tiny.csv', [ 'sample,fastq_1,fastq_2,modality,chemistry' ] + tinyRows(), outputDir)
+                kraken_subsample_n = 10000
+            }
+        }
+        then {
+            def outdir = new File(params.outdir)
+            def data = new File(outdir, 'multiqc/multiqc_data')
+            def names = taskNames(workflow)
+            def fastqc = mqcTable(new File(data, 'multiqc_fastqc.txt')).collectEntries { row -> [ (row.Sample): row ] }
+            def table = mqcTable(new File(data, 'multiqc_kraken_screening_table.txt')).collectEntries { row -> [ (row.Sample): row ] }
+            def general = mqcTable(new File(data, 'multiqc_general_stats.txt')).collect { row -> row.Sample }
+            assert workflow.success
+            assertAll(
+                { assert names.count { n -> n == 'FASTQC' } == 2 && names.count { n -> n == 'POOLED_SUBSAMPLE' } == 2 },
+                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
+                { assert new File(outdir, 'krona').list().sort() == [ 'PRJ043_S01_gex.krona.html', 'PRJ043_S02_gex.krona.html', 'kraken2_krona.html' ] },
+                // The screening table: one row per library, its sample and lanes, the subsample
+                // of 10,000 reads drawn from the reads of both lanes
+                { assert table.keySet() == [ 'PRJ043_S01_gex', 'PRJ043_S02_gex' ] as Set },
+                { assert table.PRJ043_S01_gex.subMap([ 'sample', 'lanes', 'reads_screened', 'screened_pool_reads', 'library_reads', 'counts_from' ]) ==
+                    [ sample: 'PRJ043_S01', lanes: '2', reads_screened: '10000', screened_pool_reads: '128061', library_reads: '128061', counts_from: 'Kraken2' ] },
+                { assert table.PRJ043_S02_gex.sample == 'PRJ043_S02' && table.PRJ043_S02_gex.screened_pool_reads == '130549' },
+                // FastQC: every lane file of a library under <library>_lane<k>_R<r>
+                { assert fastqc.keySet() == [ 'PRJ043_S01_gex_lane1_R1', 'PRJ043_S01_gex_lane1_R2', 'PRJ043_S01_gex_lane2_R1', 'PRJ043_S01_gex_lane2_R2',
+                                              'PRJ043_S02_gex_lane1_R1', 'PRJ043_S02_gex_lane1_R2', 'PRJ043_S02_gex_lane2_R1', 'PRJ043_S02_gex_lane2_R2' ] as Set },
+                { assert fastqc.PRJ043_S01_gex_lane1_R2['Total Sequences'] as double == 64256 && fastqc.PRJ043_S01_gex_lane2_R1['Total Sequences'] as double == 63805 },
+                { assert fastqc.PRJ043_S01_gex_lane1_R1.median_sequence_length == '28' && fastqc.PRJ043_S01_gex_lane1_R2.median_sequence_length == '91' },
+                // General Statistics: the two reads of a lane fold under the lane's row; the library's
+                // own row carries the screen
+                { assert general.containsAll([ 'PRJ043_S01_gex', 'PRJ043_S01_gex_lane1', 'PRJ043_S01_gex_lane1 Read 1', 'PRJ043_S01_gex_lane1 Read 2', 'PRJ043_S01_gex_lane2' ]) },
+                { assert new File(outdir, 'multiqc/multiqc_report.html').text.with { t -> t.contains('MaGIC scRNA-seq QC report') && t.contains('Kraken screening, share of the library') } }
+            )
+        }
+    }
+
+    test("--save_qc_files: a capture with gex, csp and V(D)J libraries, and a positive control") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.write('suffix_auto_with_positive_control.csv',
+                    new File(FixtureTables.path('input/suffix_auto.csv')).readLines().findAll { line -> line.trim() } +
+                    [ "PRJ042_K01,${tinyFastq('PRJ043_S02_S2_L001_R1_001.fastq.gz')},${baseDir}/tests/fixtures/contaminant_screen/positive_control_R2.fastq.gz,auto,auto".toString() ],
+                    outputDir)
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+                save_qc_files      = true
+            }
+        }
+        then {
+            def outdir = new File(params.outdir)
+            def names = taskNames(workflow)
+            def table = mqcTable(new File(outdir, 'multiqc/multiqc_data/multiqc_kraken_screening_table.txt')).collectEntries { row -> [ (row.Sample): row ] }
+            def libraries = [ 'PRJ042_K01_gex', 'PRJ042_S03_csp', 'PRJ042_S03_gex', 'PRJ042_S03_vdj_b', 'PRJ042_S03_vdj_t' ]
+            assert workflow.success
+            assertAll(
+                { assert outdir.list().sort() == [ 'bracken', 'fastqc', 'kraken2', 'krona', 'multiqc', 'pipeline_info' ] },
+                // FastQC: the libraries of one capture side by side, never colliding
+                { assert names.count { n -> n == 'FASTQC' } == 5 },
+                { assert new File(outdir, 'fastqc').list().sort() == libraries.collectMany { lib ->
+                    [ 'R1', 'R2' ].collectMany { read -> [ "${lib}_lane1_${read}_fastqc.html", "${lib}_lane1_${read}_fastqc.zip" ] }
+                  }.collect { n -> n.toString() }.sort() },
+                // The screen: the two gex libraries only
+                { assert names.count { n -> n == 'POOLED_SUBSAMPLE' } == 2 },
+                { assert new File(outdir, 'kraken2').list().sort() == [ 'PRJ042_K01_gex.kraken2.report.txt', 'PRJ042_S03_gex.kraken2.report.txt' ] },
+                { assert new File(outdir, 'bracken').list().sort() == [ 'PRJ042_K01_gex.kraken2.report_bracken.txt', 'PRJ042_K01_gex.tsv' ] },
+                { assert table.keySet() == [ 'PRJ042_K01_gex', 'PRJ042_S03_gex' ] as Set },
+                { assert table.PRJ042_K01_gex.counts_from == 'Bracken' && table.PRJ042_K01_gex.reads_screened == '15' && table.PRJ042_K01_gex.top1_name == 'Severe acute respiratory syndrome-related coronavirus' },
+                { assert table.PRJ042_S03_gex.counts_from == 'Kraken2' && table.PRJ042_S03_gex.sample == 'PRJ042_S03' }
+            )
+        }
+    }
+}

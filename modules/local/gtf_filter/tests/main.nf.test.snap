@@ -1,0 +1,79 @@
+{
+    "pbmc_tiny mini GTF - stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.filtered.gtf:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "1": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.gtf_filter.tsv:md5,f8c1f2175ebbdbfc0a831d8a0c734a9b"
+                    ]
+                ],
+                "2": [
+                    "versions.yml:md5,bce9b56afd1492aecce5b5188004230a"
+                ],
+                "gtf": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.filtered.gtf:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "removed": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.gtf_filter.tsv:md5,f8c1f2175ebbdbfc0a831d8a0c734a9b"
+                    ]
+                ],
+                "versions": [
+                    "versions.yml:md5,bce9b56afd1492aecce5b5188004230a"
+                ]
+            }
+        ],
+        "timestamp": "2026-12-26T15:25:41.455797492",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "pbmc_tiny mini GTF - pseudogenes, the readthrough gene and small RNA genes removed": {
+        "content": [
+            [
+                [
+                    {
+                        "id": "genome"
+                    },
+                    "genome.filtered.gtf:md5,b2d05d25c39e309710fe0a17f385120e"
+                ]
+            ],
+            [
+                [
+                    {
+                        "id": "genome"
+                    },
+                    "genome.gtf_filter.tsv:md5,d9cd944e5f5a004d8848e266fbb89c41"
+                ]
+            ],
+            [
+                "versions.yml:md5,bce9b56afd1492aecce5b5188004230a"
+            ]
+        ],
+        "timestamp": "2026-12-26T15:25:55.070900609",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}

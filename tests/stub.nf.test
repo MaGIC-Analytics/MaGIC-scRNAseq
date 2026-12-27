@@ -40,11 +40,18 @@ nextflow_pipeline {
             assert !new File(new File(params.outdir).parentFile, 'time_limit_reached').exists()
             assert workflow.success
             assertAll(
-                // The only task: MultiQC. No vendor aligner runs, so no vendor image is pulled.
-                { assert names.size() == 1 && names[0].contains(':MULTIQC') },
+                // The reference preparation (STARsolo, so the STAR index), the read QC and the
+                // contaminant screen of the two libraries (the test profile's database is an archive,
+                // so it is unpacked first), and MultiQC. No vendor aligner runs, so no vendor image is
+                // pulled.
+                { assert names.collect { n -> n.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
+                    'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
+                    'KRAKEN2_KRAKEN2', 'KRAKEN2_KRAKEN2', 'KRAKENTOOLS_KREPORT2KRONA', 'KRAKENTOOLS_KREPORT2KRONA',
+                    'KRAKEN_SCREEN_TABLE', 'KRONA_COMBINED', 'KRONA_SAMPLE', 'KRONA_SAMPLE', 'MULTIQC',
+                    'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND', 'UNTAR_KRAKEN_DB' ] },
                 { assert !names.any { n -> n.contains('CELLRANGER') || n.contains('SPLITPIPE') } },
-                // Published: exactly multiqc/ and pipeline_info/
-                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                // Published: exactly krona/, multiqc/ and pipeline_info/
+                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
                 { assert new File(outdir, 'multiqc/multiqc_report.html').isFile() },
                 // The collated versions (versions.yml of every process on the topic) and the copy MultiQC reads
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').readLines().contains('Workflow:') },

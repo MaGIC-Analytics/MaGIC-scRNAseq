@@ -1,0 +1,79 @@
+// The libraries of a capture as channel items, the MultiQC names of their FastQC reports, and
+// the cDNA read of a library for the contaminant screen. The functions run no pipeline, so this
+// file lives in tests/functions/, which nf-core lint's nf_test_content check does not scan.
+nextflow_function {
+
+    name "Test the library items of the read QC"
+    script "../../subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf"
+    tag "functions"
+    tag "read_qc"
+
+    test("captureLibraries - one item per library, lanes in order, gex and csp of one capture apart") {
+        function "captureLibraries"
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_S05', chemistry: 'auto', aligner: 'cellranger', pool_type: 'none' ]
+                input[1] = [
+                    [ sample: 'PRJ042_S05', modality: 'gex', chemistry: 'auto', feature_ref: null, capture: null,
+                      lanes: [ [ row: 1, fastq_1: '/data/gex_L001_R1.fastq.gz', fastq_2: '/data/gex_L001_R2.fastq.gz' ] ] ],
+                    [ sample: 'PRJ042_S05', modality: 'csp', chemistry: 'auto', feature_ref: '/data/fr.csv', capture: null,
+                      lanes: [ [ row: 2, fastq_1: '/data/csp_L001_R1.fastq.gz', fastq_2: '/data/csp_L001_R2.fastq.gz' ],
+                               [ row: 3, fastq_1: '/data/csp_L002_R1.fastq.gz', fastq_2: '/data/csp_L002_R2.fastq.gz' ] ] ]
+                ]
+                """
+            }
+        }
+        then {
+            def items = function.result
+            assert function.success
+            assertAll(
+                { assert items.size() == 2 },
+                { assert items[0][0] == [ id: 'PRJ042_S05_gex', capture_id: 'PRJ042_S05', sample: 'PRJ042_S05', modality: 'gex', chemistry: 'auto', single_end: true ] },
+                { assert items[1][0].id == 'PRJ042_S05_csp' && items[1][0].modality == 'csp' },
+                // The lanes in their order, read 1 and read 2 apart
+                { assert items[1][1].collect { f -> f.toString() } == [ '/data/csp_L001_R1.fastq.gz', '/data/csp_L002_R1.fastq.gz' ] },
+                { assert items[1][2].collect { f -> f.toString() } == [ '/data/csp_L001_R2.fastq.gz', '/data/csp_L002_R2.fastq.gz' ] }
+            )
+        }
+    }
+
+    test("captureLibraries - a capture of the capture column keeps its ID in the library ID") {
+        function "captureLibraries"
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_S04__c1', chemistry: '10x_3p_v3', aligner: 'starsolo', pool_type: 'none' ]
+                input[1] = [ [ sample: 'PRJ042_S04', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: null, capture: 'c1',
+                               lanes: [ [ row: 1, fastq_1: '/data/a_R1.fastq.gz', fastq_2: '/data/a_R2.fastq.gz' ] ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result[0][0].id == 'PRJ042_S04__c1_gex'
+            assert function.result[0][0].capture_id == 'PRJ042_S04__c1' && function.result[0][0].sample == 'PRJ042_S04'
+        }
+    }
+
+    test("fastqcSampleNames - lanes and reads of one library") {
+        function "fastqcSampleNames"
+        when {
+            function {
+                """
+                input[0] = 'PRJ043_S01_gex'
+                input[1] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [
+                'PRJ043_S01_gex_1\tPRJ043_S01_gex_lane1_R1',
+                'PRJ043_S01_gex_2\tPRJ043_S01_gex_lane1_R2',
+                'PRJ043_S01_gex_3\tPRJ043_S01_gex_lane2_R1',
+                'PRJ043_S01_gex_4\tPRJ043_S01_gex_lane2_R2'
+            ]
+        }
+    }
+}

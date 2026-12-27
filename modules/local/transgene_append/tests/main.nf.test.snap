@@ -1,0 +1,136 @@
+{
+    "uvGFP without --extra_gtf - one generated gene, transcript and exon": {
+        "content": [
+            [
+                [
+                    {
+                        "id": "genome"
+                    },
+                    "genome.gtf:md5,969898a89293f820a459a810f560c33d"
+                ]
+            ],
+            [
+                [
+                    {
+                        "id": "genome"
+                    },
+                    "genome.added_features.txt:md5,a28038a648216502c0e92d185b65c57f"
+                ]
+            ]
+        ],
+        "timestamp": "2026-12-26T15:26:37.382232589",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "uvGFP with --extra_gtf": {
+        "content": [
+            [
+                [
+                    {
+                        "id": "genome"
+                    },
+                    "genome.gtf:md5,3690fad1df8734653f3b98326e22f454"
+                ]
+            ],
+            [
+                [
+                    {
+                        "id": "genome"
+                    },
+                    "genome.added_features.txt:md5,a28038a648216502c0e92d185b65c57f"
+                ]
+            ],
+            [
+                "versions.yml:md5,ab1e1fe50c725ae069e397f61ad96d13"
+            ]
+        ],
+        "timestamp": "2026-12-26T15:26:34.239558379",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "uvGFP with --extra_gtf - stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.fa:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "1": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.gtf:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "2": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.added_features.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "3": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.notes.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "4": [
+                    "versions.yml:md5,ab1e1fe50c725ae069e397f61ad96d13"
+                ],
+                "added": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.added_features.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "fasta": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.fa:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "gtf": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.gtf:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "notes": [
+                    [
+                        {
+                            "id": "genome"
+                        },
+                        "genome.notes.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "versions": [
+                    "versions.yml:md5,ab1e1fe50c725ae069e397f61ad96d13"
+                ]
+            }
+        ],
+        "timestamp": "2026-12-26T15:26:52.216007474",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}

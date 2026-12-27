@@ -3,11 +3,13 @@
 // FASTQ files, the contaminant screen, the entry modes and the analysis ID, the popV mode and the
 // popV ontology folder. Each start-up refusal asserts the one problem its option causes, and zero
 // tasks; the runs that pass are stub runs that write pipeline_info/ with its versions.yml files. Tables are copies with resolved paths
-// (tests/lib/FixtureTables.groovy).
+// (tests/lib/FixtureTables.groovy). The placeholder Kraken folder of the fixtures stands for the
+// database (tests/placeholder_kraken_db.config): the Bracken file check reads a local folder.
 nextflow_pipeline {
 
     name "Test run options against valid tables"
     script "../main.nf"
+    config "./placeholder_kraken_db.config"
     tag "pipeline"
     tag "run_options"
 
@@ -200,6 +202,9 @@ nextflow_pipeline {
                 outdir = "$outputDir"
                 input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
                 fasta  = null
+                // the test profile's transgene needs the genome as well; it is not what this case tests
+                extra_fasta = null
+                extra_gtf   = null
             }
         }
         then {
@@ -207,7 +212,7 @@ nextflow_pipeline {
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
             assert err.contains('The run cannot start; 1 problem(s) found:')
-            assert err.contains('STARsolo needs a reference: set --star_index (genome field star_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built')
+            assert err.contains('STARsolo needs a reference: set --star_index (genome field starsolo_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built')
         }
     }
 
@@ -219,6 +224,9 @@ nextflow_pipeline {
                 cellranger_index   = FixtureTables.path('reference')
                 fasta              = null
                 gtf                = null
+                // the test profile's transgene needs the genome as well; it is not what this case tests
+                extra_fasta        = null
+                extra_gtf          = null
                 aligner            = 'auto'
                 starsolo_whitelist = null
             }
@@ -229,6 +237,148 @@ nextflow_pipeline {
             assert workflow.trace.tasks().size() == 0
             assert err.contains('The run cannot start; 1 problem(s) found:')
             assert err.contains('vdj_t and vdj_b libraries on Cell Ranger need a V(D)J reference: set --cellranger_vdj_index (genome field cellranger_vdj_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built')
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - --extra_fasta with a given index but without --fasta") {
+        when {
+            params {
+                outdir     = "$outputDir"
+                input      = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                star_index = FixtureTables.path('reference')
+                fasta      = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('--extra_fasta adds records to the genome, from which the aligner index is then built: set --fasta and --gtf (genome fields fasta and gtf)')
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - --extra_gtf without --extra_fasta") {
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                extra_fasta = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('--extra_gtf holds the GTF records of the --extra_fasta records: set --extra_fasta as well')
+        }
+    }
+
+    // A --genome entry gives the STARsolo index in its field starsolo_index; its star_index field
+    // (a bulk RNA-seq index) is never used. The stand-in folder holds only the gene list of an
+    // index, which is all a stub run reads.
+    test("starsolo_10x_3p_v3.csv - a --genome entry with starsolo_index and star_index uses starsolo_index - stub") {
+        options "-stub"
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                fasta       = null
+                gtf         = null
+                extra_fasta = null
+                extra_gtf   = null
+                genome      = 'PRJ042_GENOME'
+                genomes     = [ PRJ042_GENOME: [
+                    species: 'human',
+                    fasta: FixtureTables.path('reference/placeholder_genome.fa'),
+                    gtf: FixtureTables.path('reference/placeholder_genes.gtf'),
+                    star_index: '/not/a/folder/bulk_star_index',
+                    starsolo_index: new File('tests/fixtures/starsolo_index_stand_in').canonicalPath
+                ] ]
+            }
+        }
+        then {
+            // The reference preparation and MultiQC (the read QC and the screen run beside them)
+            def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
+                .findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] }
+            assert workflow.success
+            // The index is given, so nothing is filtered or built; the bulk path is never checked
+            assert names == [ 'GENE_TABLE', 'MULTIQC' ]
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - a --genome entry with star_index only: the STARsolo index is built - stub") {
+        options "-stub"
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                fasta       = null
+                gtf         = null
+                extra_fasta = null
+                extra_gtf   = null
+                genome      = 'PRJ042_GENOME'
+                genomes     = [ PRJ042_GENOME: [
+                    species: 'human',
+                    fasta: FixtureTables.path('reference/placeholder_genome.fa'),
+                    gtf: FixtureTables.path('reference/placeholder_genes.gtf'),
+                    star_index: new File('tests/fixtures/starsolo_index_stand_in').canonicalPath
+                ] ]
+            }
+        }
+        then {
+            // The reference preparation and MultiQC (the read QC and the screen run beside them)
+            def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
+                .findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] }
+            assert workflow.success
+            assert names == [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ]
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - a given STAR index with --gtf and without --fasta passes start-up - stub") {
+        options "-stub"
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                star_index  = new File('tests/fixtures/starsolo_index_stand_in').canonicalPath
+                fasta       = null
+                gtf         = FixtureTables.path('reference/placeholder_genes.gtf')
+                extra_fasta = null
+                extra_gtf   = null
+            }
+        }
+        then {
+            // The reference preparation and MultiQC (the read QC and the screen run beside them)
+            def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
+                .findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] }
+            assert workflow.success
+            assert names == [ 'GENE_TABLE', 'MULTIQC' ]
+            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+        }
+    }
+
+    test("starsolo_10x_3p_v3.csv - a given STAR index without a GTF stops at start-up") {
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                star_index  = new File('tests/fixtures/starsolo_index_stand_in').canonicalPath
+                fasta       = null
+                gtf         = null
+                extra_fasta = null
+                extra_gtf   = null
+            }
+        }
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains("--star_index '${new File('tests/fixtures/starsolo_index_stand_in').canonicalPath}' is given for STARsolo, so a GTF is needed: set --gtf (genome field gtf); the gene table and the check of the index against the biotype filter are made from it")
         }
     }
 

@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "transgene_append"
+description: |
+  Write the genome FASTA (uncompressed) with the extra FASTA records appended, and the GTF
+  with their records appended: from the extra GTF, or, for a record the extra GTF does not
+  cover or without one, one gene, transcript and exon record over the whole record with
+  gene_id and gene_name equal to the record's name, transcript_id `<name>-T1` and gene_type
+  and transcript_type protein_coding. Extra GTF records without gene_name get the gene_id,
+  without gene_type protein_coding, each with a line in the notes file; a record without
+  transcript_id (other than a gene record), on a contig that is not an extra record or beyond
+  its end stops the task, as does an extra contig name or gene ID (with or without version)
+  that the genome FASTA or the GTF already has. Without extra records the genome and GTF are
+  written unchanged. A local module of magic-scrnaseq (bin/sc_reference.py). Python standard
+  library only.
+keywords:
+  - transgene
+  - fasta
+  - gtf
+  - reference
+tools:
+  - "python":
+      description: "Python programming language (standard library only)"
+      homepage: "https://www.python.org/"
+      documentation: "https://docs.python.org/3/"
+      tool_dev_url: "https://github.com/python/cpython"
+      licence: ["PSF-2.0"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: Groovy Map naming the reference, e.g. `[ id:'genome' ]`; `meta.id` is the default prefix
+    - fasta:
+        type: file
+        description: Genome FASTA, may be gzipped
+        pattern: "*.{fa,fasta,fa.gz,fasta.gz}"
+    - gtf:
+        type: file
+        description: GTF after the biotype filter, may be gzipped
+        pattern: "*.{gtf,gtf.gz}"
+  - extra_fasta:
+      type: file
+      description: Extra FASTA records, may be gzipped, or `[]`
+      pattern: "*.{fa,fasta,fa.gz,fasta.gz}"
+  - extra_gtf:
+      type: file
+      description: GTF records of the extra FASTA records, or `[]`
+      pattern: "*.{gtf,gtf.gz}"
+output:
+  fasta:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - "${prefix}.fa":
+          type: file
+          description: The genome FASTA with the extra records at its end
+          pattern: "*.fa"
+  gtf:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - "${prefix}.gtf":
+          type: file
+          description: The GTF with the records of the extra records at its end
+          pattern: "*.gtf"
+  added:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - "${prefix}.added_features.txt":
+          type: file
+          description: The gene IDs of the appended records, one per line
+          pattern: "*.added_features.txt"
+  notes:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - "${prefix}.notes.txt":
+          type: file
+          description: One line per attribute filled in or gene generated beside an extra GTF; the pipeline logs each as a warning
+          pattern: "*.notes.txt"
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version
+        pattern: "versions.yml"
+topics:
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version (runs upstream of MultiQC)
+        pattern: "versions.yml"
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

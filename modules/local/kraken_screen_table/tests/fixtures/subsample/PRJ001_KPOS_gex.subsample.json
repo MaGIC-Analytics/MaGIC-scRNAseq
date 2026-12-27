@@ -1,0 +1,12 @@
+{
+  "lanes": [
+    {
+      "file": "PRJ001_KPOS_S1_L001_R2_001.fastq.gz",
+      "reads": 100000
+    }
+  ],
+  "pool_reads": 100000,
+  "requested_reads": 3706,
+  "subsampled_reads": 3706,
+  "seed": 42
+}

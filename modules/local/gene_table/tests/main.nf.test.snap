@@ -1,0 +1,111 @@
+{
+    "symbols that repeat, a gene without gene_name, an exon-only gene and the exogenous features": {
+        "content": [
+            [
+                [
+                    {
+                        "id": "cases"
+                    },
+                    "genes.tsv:md5,834fa986e3477201b4759b08a119f299"
+                ]
+            ],
+            [
+                [
+                    {
+                        "id": "cases"
+                    },
+                    "exogenous_features.txt:md5,6e8b6ae6af208370e1cdc30932bdd1db"
+                ]
+            ],
+            [
+                "versions.yml:md5,99035dab55ae7e524c3d8aa52dfd3717"
+            ]
+        ],
+        "timestamp": "2026-12-26T15:27:10.831379807",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "genes.tsv:md5,3666598f45fbd628f723ec3296f03aef"
+                    ]
+                ],
+                "1": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "exogenous_features.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "2": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "genes_summary.json:md5,8a80554c91d9fca8acb82f023de02f11"
+                    ]
+                ],
+                "3": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "genes_notes.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "4": [
+                    "versions.yml:md5,99035dab55ae7e524c3d8aa52dfd3717"
+                ],
+                "exogenous_features": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "exogenous_features.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "genes": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "genes.tsv:md5,3666598f45fbd628f723ec3296f03aef"
+                    ]
+                ],
+                "notes": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "genes_notes.txt:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "summary": [
+                    [
+                        {
+                            "id": "cases"
+                        },
+                        "genes_summary.json:md5,8a80554c91d9fca8acb82f023de02f11"
+                    ]
+                ],
+                "versions": [
+                    "versions.yml:md5,99035dab55ae7e524c3d8aa52dfd3717"
+                ]
+            }
+        ],
+        "timestamp": "2026-12-26T19:53:20.246600453",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}

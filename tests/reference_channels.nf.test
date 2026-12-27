@@ -1,0 +1,43 @@
+// The gene table and the exogenous features of SCRNASEQ are value channels that hold [] in a run
+// without a reference preparation (from matrices or an .h5ad file), so an optional input of a later
+// step never waits for them. Stub run of the workflow with no capture; the assertions are on the
+// two emits and on pipeline_info/ with its versions.yml files. No output tree is snapshotted.
+nextflow_workflow {
+
+    name "Test the reference channels of SCRNASEQ"
+    script "../workflows/scrnaseq.nf"
+    workflow "SCRNASEQ"
+    tag "pipeline"
+    tag "reference_channels"
+
+    test("a run from matrices: genes and exogenous_features hold [] - stub") {
+        options "-stub"
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                """
+                input[0] = channel.empty()
+                input[1] = channel.empty()
+                input[2] = channel.empty()
+                input[3] = [:]
+                input[4] = false
+                input[5] = [ skip_kraken: false, bracken_level: 'S', bracken_read_length: 100 ]
+                input[6] = null
+                input[7] = null
+                input[8] = params.outdir
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assertAll(
+                { assert workflow.out.genes == [ [] ] },
+                { assert workflow.out.exogenous_features == [ [] ] },
+                { assert !workflow.trace.tasks().any { t -> t.name.contains('PREPARE_SC_REFERENCE') } },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

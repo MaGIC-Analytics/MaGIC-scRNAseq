@@ -1,0 +1,8 @@
+c1	test	gene	100	900	.	+	.	gene_id "ENSG00000000001.3"; gene_type "protein_coding"; gene_name "SHARED";
+c1	test	exon	100	400	.	+	.	gene_id "ENSG00000000001.3"; transcript_id "ENST00000000001.1"; gene_type "protein_coding"; gene_name "SHARED";
+c1	test	gene	1000	1500	.	-	.	gene_id "ENSG00000000002.1"; gene_type "lncRNA"; gene_name "SHARED";
+c1	test	exon	1000	1500	.	-	.	gene_id "ENSG00000000002.1"; transcript_id "ENST00000000002.1"; gene_type "lncRNA"; gene_name "SHARED";
+c2	test	gene	50	80	.	+	.	gene_id "ENSG00000000003.7"; gene_type "lncRNA";
+c2	test	exon	50	80	.	+	.	gene_id "ENSG00000000003.7"; transcript_id "ENST00000000003.1"; gene_type "lncRNA";
+tg	test	exon	1	300	.	+	.	gene_id "mCherry"; transcript_id "mCherry-T1"; gene_name "mCherry";
+tg	test	exon	400	720	.	+	.	gene_id "mCherry"; transcript_id "mCherry-T1"; gene_name "mCherry";

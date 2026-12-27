@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "pooled_subsample"
+description: |
+  One seeded random subsample of a fixed number of reads, drawn from all lane files of one read
+  of a library taken together: a simple random sample without replacement of the pooled reads.
+  No pooled copy of the library is written: the lane files are read in their order twice, once
+  to count the records and once to write the chosen ones (a pipe of the concatenated lanes would
+  not do, because the count and the selection each need a pass over the reads). The chosen
+  records are `random.Random(seed).sample(range(pool_reads), reads)`, sorted, written in their
+  order in the lanes. A pool with no more records than asked for is written whole, an empty pool
+  as an empty FASTQ. A file whose line count is not a multiple of four, a record whose first line
+  does not start with `@` or whose third line does not start with `+`, or a file that is not
+  gzip-compressed stops the task.
+
+  `task.ext.args` must hold `--reads N` (at least 1) and `--seed S` (at least 0).
+
+  A local module of magic-scrnaseq. Python standard library only.
+keywords:
+  - fastq
+  - subsample
+  - lanes
+tools:
+  - "python":
+      description: "Python programming language (standard library only)"
+      homepage: "https://www.python.org/"
+      documentation: "https://docs.python.org/3/"
+      tool_dev_url: "https://github.com/python/cpython"
+      licence: ["PSF-2.0"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: |
+          Groovy Map naming the library, e.g. `[ id:'PRJ042_S01_gex' ]`; `meta.id` is the default prefix
+    - reads:
+        type: file
+        description: The gzipped FASTQ files of one read of the library, one per lane, in lane order (staged under `lanes/<n>/`)
+        pattern: "*.{fastq,fq}.gz"
+        ontologies:
+          - edam: http://edamontology.org/format_1930 # FASTQ
+output:
+  fastq:
+    - - meta:
+          type: map
+          description: Groovy Map naming the library
+      - "${prefix}.fastq.gz":
+          type: file
+          description: The subsample, gzipped with a fixed header time
+          pattern: "*.fastq.gz"
+          ontologies:
+            - edam: http://edamontology.org/format_1930 # FASTQ
+  counts:
+    - - meta:
+          type: map
+          description: Groovy Map naming the library
+      - "${prefix}.subsample.json":
+          type: file
+          description: |
+            `lanes` (one `{file, reads}` per lane file), `pool_reads` (all lanes together),
+            `requested_reads`, `subsampled_reads` (the reads written: min of the two) and `seed`
+          pattern: "*.subsample.json"
+          ontologies:
+            - edam: http://edamontology.org/format_3464 # JSON
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+topics:
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version (runs upstream of MultiQC)
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

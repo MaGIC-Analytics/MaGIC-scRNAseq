@@ -1,0 +1,16 @@
+{
+  "lanes": [
+    {
+      "file": "a.fastq.gz",
+      "reads": 10
+    },
+    {
+      "file": "b.fastq.gz",
+      "reads": 5
+    }
+  ],
+  "pool_reads": 10,
+  "requested_reads": 5,
+  "subsampled_reads": 5,
+  "seed": 42
+}

@@ -5,17 +5,19 @@
 // `options`, which puts them on the nextflow command line as a user does.
 // The assertions are on the start-up checks a value switches, on the types in the params record
 // (pipeline_info/params_*.json) and on the refusal messages; the stub runs write pipeline_info/ with
-// its versions.yml files. No output tree is snapshotted.
+// its versions.yml files. No output tree is snapshotted. The placeholder Kraken folder of the
+// fixtures stands for the database (tests/placeholder_kraken_db.config).
 nextflow_pipeline {
 
     name "Test parameter values given as command-line text"
     script "../main.nf"
+    config "./placeholder_kraken_db.config"
     tag "pipeline"
     tag "cli_text_params"
 
     test("text false, an integer and numbers arrive typed - stub") {
 
-        options "-stub --use_gpu false --skip_kraken false --kraken_subsample_n 500000 --qc_nmads 3.5 --qc_max_mito 12.5"
+        options "-stub --use_gpu false --skip_kraken false --skip_gtf_filter false --kraken_subsample_n 500000 --qc_nmads 3.5 --qc_max_mito 12.5"
 
         when {
             params {
@@ -33,6 +35,9 @@ nextflow_pipeline {
                 { assert params_files.size() == 1 },
                 { assert recorded.use_gpu == false && recorded.use_gpu instanceof Boolean },
                 { assert recorded.skip_kraken == false && recorded.skip_kraken instanceof Boolean },
+                // --skip_gtf_filter false: the biotype filter runs
+                { assert recorded.skip_gtf_filter == false && recorded.skip_gtf_filter instanceof Boolean },
+                { assert workflow.trace.tasks().any { t -> t.name.contains(':GTF_FILTER') } },
                 { assert recorded.kraken_subsample_n instanceof Integer && recorded.kraken_subsample_n == 500000 },
                 { assert recorded.qc_nmads instanceof Number && recorded.qc_nmads == 3.5 },
                 { assert recorded.qc_max_mito instanceof Number && recorded.qc_max_mito == 12.5 },
@@ -58,6 +63,28 @@ nextflow_pipeline {
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
             assert workflow.stderr.join('\n').contains('--kraken_db (genome field kraken_db) is required for a run from FASTQ files unless --skip_kraken is set')
+        }
+    }
+
+    test("--skip_gtf_filter as a bare flag: the GTF goes on unfiltered - stub") {
+
+        options "-stub --skip_gtf_filter"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
+            assert workflow.success
+            assertAll(
+                // The reference preparation without GTF_FILTER (the read QC and the screen run beside it)
+                { assert names.findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] } == [ 'GENE_TABLE', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
         }
     }
 

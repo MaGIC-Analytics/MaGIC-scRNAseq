@@ -1,0 +1,188 @@
+nextflow_process {
+
+    name "Test Process GENE_TABLE"
+    script "../main.nf"
+    process "GENE_TABLE"
+    config "./nextflow.config"
+
+    tag "modules"
+    tag "modules_local"
+    tag "gene_table"
+
+    // Everything a failed task printed (its error report included)
+    def failureText = { proc -> (proc.stdout + proc.stderr + [proc.errorReport ?: '']).join('\n') }
+    // The gene table as a list of maps
+    def rows = { Object tsv ->
+        def lines = path(tsv).readLines()
+        def header = lines[0].split('\t') as List
+        lines.drop(1).collect { line -> [ header, line.split('\t', -1) as List ].transpose().collectEntries { kv -> [ (kv[0]): kv[1] ] } }
+    }
+
+    test("symbols that repeat, a gene without gene_name, an exon-only gene and the exogenous features") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), file('${moduleTestDir}/fixtures/added.txt', checkIfExists: true), [] ]
+                input[1] = file('${moduleTestDir}/fixtures/listed.txt', checkIfExists: true)
+                """
+            }
+        }
+        then {
+            assert process.success
+            def table = rows(process.out.genes[0][1])
+            def summary = new groovy.json.JsonSlurper().parse(new File(process.out.summary[0][1].toString()))
+            assertAll(
+                { assert path(process.out.genes[0][1]).readLines()[0] == 'gene_id_versioned\tgene_id\tgene_symbol\tgene_type\tchromosome\tstart\tend\tstrand\tis_exogenous' },
+                { assert table.collect { r -> r.gene_id } == [ 'ENSG00000000001', 'ENSG00000000002', 'ENSG00000000003', 'mCherry' ] },
+                { assert table[0] == [ gene_id_versioned: 'ENSG00000000001.3', gene_id: 'ENSG00000000001', gene_symbol: 'SHARED', gene_type: 'protein_coding', chromosome: 'c1', start: '100', end: '900', strand: '+', is_exogenous: 'false' ] },
+                // No gene_name: the symbol is the gene ID without its version
+                { assert table[2].gene_symbol == 'ENSG00000000003' && table[2].is_exogenous == 'true' },
+                // An exon-only gene spans its exons
+                { assert table[3] == [ gene_id_versioned: 'mCherry', gene_id: 'mCherry', gene_symbol: 'mCherry', gene_type: '', chromosome: 'tg', start: '1', end: '720', strand: '+', is_exogenous: 'true' ] },
+                // Added features first, then the listed ones, without version and without repeats
+                { assert path(process.out.exogenous_features[0][1]).text == 'mCherry\nENSG00000000003\n' },
+                { assert summary == [ genes: 4, exogenous_features: 2, genes_without_gene_name: 1, symbols_shared_by_several_genes: 1, genes_with_a_shared_symbol: 2 ] },
+                { assert path(process.out.notes[0][1]).text == '' },
+                { assert snapshot(process.out.genes, process.out.exogenous_features, process.out.versions).match() }
+            )
+        }
+    }
+
+    test("a gene ID that is not unique without its version (_PAR_Y) stops the task") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'par_y' ], file('${moduleTestDir}/fixtures/par_y.gtf', checkIfExists: true), [], [] ]
+                input[1] = []
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert failureText(process).contains('the gene ID without its version is not unique for 1 gene(s): ENSG00000182378 (ENSG00000182378.14, ENSG00000182378.14_PAR_Y)')
+        }
+    }
+
+    test("an exogenous feature that is not a gene stops the task") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), [], [] ]
+                input[1] = file('${moduleTestDir}/fixtures/listed_unknown.txt', checkIfExists: true)
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert failureText(process).contains('exogenous feature(s) ERCC-00002 are not genes of the final GTF')
+        }
+    }
+
+    test("a given STAR index without one gene of the table - a warning, the table is kept") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), [], file('${moduleTestDir}/fixtures/geneInfo_without_one_gene.tab', checkIfExists: true) ]
+                input[1] = []
+                """
+            }
+        }
+        then {
+            assert process.success
+            assertAll(
+                { assert path(process.out.notes[0][1]).readLines() == [ 'warning: the gene table holds 1 gene(s) that the STAR index lacks; they are in genes.tsv but STARsolo does not count them' ] },
+                { assert path(process.out.genes[0][1]).readLines().size() == 5 }
+            )
+        }
+    }
+
+    test("--star-comparison cut - the gene the index lacks is left out, with one info line") {
+        when {
+            params {
+                gene_table_args = '--star-comparison cut'
+            }
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), [], file('${moduleTestDir}/fixtures/geneInfo_without_one_gene.tab', checkIfExists: true) ]
+                input[1] = []
+                """
+            }
+        }
+        then {
+            assert process.success
+            def ids = path(process.out.genes[0][1]).readLines().drop(1).collect { line -> line.split('\t')[1] }
+            assertAll(
+                { assert ids == [ 'ENSG00000000001', 'ENSG00000000002', 'mCherry' ] },
+                { assert path(process.out.notes[0][1]).readLines() == [ 'info: 1 gene(s) of the GTF that the STAR index does not hold are left out of genes.tsv' ] }
+            )
+        }
+    }
+
+    test("--star-comparison cut - a listed exogenous gene that the cut left out stops the task") {
+        when {
+            params {
+                gene_table_args = '--star-comparison cut'
+            }
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), [], file('${moduleTestDir}/fixtures/geneInfo_without_one_gene.tab', checkIfExists: true) ]
+                input[1] = file('${moduleTestDir}/fixtures/listed.txt', checkIfExists: true)
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert failureText(process).contains('exogenous feature(s) ENSG00000000003.7 are genes of the GTF that the STAR index does not hold, so they are not in the gene table')
+        }
+    }
+
+    test("--filter-in-memory - an index gene that the filter removes stops the task") {
+        when {
+            params {
+                gene_table_args = '--filter-in-memory --star-comparison cut'
+            }
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), [], file('${moduleTestDir}/fixtures/geneInfo_without_one_gene.tab', checkIfExists: true) ]
+                input[1] = []
+                """
+            }
+        }
+        then {
+            // mCherry has no gene type, so the filter removes it; the index holds it
+            assert process.failed
+            assert failureText(process).contains('the STAR index contains 1 gene(s) of unfiltered biotypes (mCherry): pass a STARsolo index built from the filtered GTF, or set --skip_gtf_filter to use this one')
+        }
+    }
+
+    test("a given STAR index with genes the table lacks stops the task") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), [], file('${moduleTestDir}/fixtures/geneInfo_with_two_more_genes.tab', checkIfExists: true) ]
+                input[1] = []
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert failureText(process).contains('the STAR index holds 2 gene(s) that the gene table lacks (ENSG00000000009, ENSG00000000010): give the GTF the index was built from, or build the index from this GTF')
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+        when {
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/gene_cases.gtf', checkIfExists: true), [], [] ]
+                input[1] = []
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert snapshot(process.out).match()
+        }
+    }
+}

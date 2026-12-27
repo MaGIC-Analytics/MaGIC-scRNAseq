@@ -1,0 +1,112 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "gene_table"
+description: |
+  The gene table of the final GTF, the one file every later step reads for gene names and
+  coordinates, and the list of exogenous features. One row per gene, in GTF order:
+  gene_id_versioned, gene_id (without version: an Ensembl ID loses its version and a _PAR_Y
+  suffix, any other ID stays as it is), gene_symbol (gene_name, else gene_id), gene_type,
+  chromosome, start, end, strand (from the gene record, else the span of the gene's records)
+  and is_exogenous (true or false). gene_id must be unique: a GTF in which it is not (older
+  GENCODE releases with _PAR_Y genes) stops the task with the IDs. The exogenous features are
+  the added genes, then the listed ones, without version and without repeats; one that is not
+  a gene of the GTF stops the task; a listed gene that a cut (below) left out stops it with a
+  sentence saying so.
+
+  `task.ext.args` may hold:
+  - `--filter-in-memory`: apply the biotype filter of GTF_FILTER, with the same shrinking of
+    gene records, while reading the GTF (nothing is written), so that the table equals the one
+    of a filtered GTF byte for byte;
+  - `--star-comparison cut|warn` (default `warn`), used with the geneInfo.tab of a given STAR
+    index, compared by gene ID without version. Genes of the index that the GTF lacks stop the
+    task (the count and up to ten IDs); with `--filter-in-memory`, so do genes of the index that
+    the GTF has but the filter removes (an index of unfiltered biotypes). With `cut` the genes
+    of the table that the index lacks are left out, and one `info:` line in the notes file gives
+    their count; with `warn` they stay, with one `warning:` line.
+
+  A local module of magic-scrnaseq (bin/sc_reference.py). Python standard library only.
+keywords:
+  - gtf
+  - genes
+  - transgene
+  - reference
+tools:
+  - "python":
+      description: "Python programming language (standard library only)"
+      homepage: "https://www.python.org/"
+      documentation: "https://docs.python.org/3/"
+      tool_dev_url: "https://github.com/python/cpython"
+      licence: ["PSF-2.0"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: Groovy Map naming the reference, e.g. `[ id:'genome' ]`
+    - gtf:
+        type: file
+        description: |
+          The GTF of the table, may be gzipped; or a Cell Ranger reference folder, whose
+          genes/genes.gtf.gz or genes/genes.gtf is found when the task runs (a folder without
+          either stops the task; the stub does not read it)
+        pattern: "*"
+    - added:
+        type: file
+        description: Gene IDs of appended records, one per line, or `[]`
+        pattern: "*.txt"
+    - star_gene_info:
+        type: file
+        description: geneInfo.tab of a given STAR index, or `[]`
+        pattern: "geneInfo.tab"
+  - exogenous_features:
+      type: file
+      description: Further exogenous feature IDs, one per line (blank lines and lines starting with # are skipped), or `[]`
+      pattern: "*"
+output:
+  genes:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - genes.tsv:
+          type: file
+          description: The gene table
+          pattern: "genes.tsv"
+  exogenous_features:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - exogenous_features.txt:
+          type: file
+          description: Exogenous feature IDs without version, one per line (empty when there is none)
+          pattern: "exogenous_features.txt"
+  summary:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - genes_summary.json:
+          type: file
+          description: |
+            genes, exogenous_features, genes_without_gene_name, symbols_shared_by_several_genes
+            and genes_with_a_shared_symbol
+          pattern: "genes_summary.json"
+  notes:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - genes_notes.txt:
+          type: file
+          description: One line per note of the comparison with the STAR index, starting with `info:` or `warning:`; the pipeline logs each as such
+          pattern: "genes_notes.txt"
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version
+        pattern: "versions.yml"
+topics:
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version (runs upstream of MultiQC)
+        pattern: "versions.yml"
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

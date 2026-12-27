@@ -1,0 +1,92 @@
+// Which lane files of a library the contaminant screen subsamples: the cDNA read by chemistry,
+// read 2 of 10x gene-expression libraries and read 1 of Parse libraries; no other modality is
+// screened. The function runs no pipeline, so this file lives in tests/functions/, which nf-core
+// lint's nf_test_content check does not scan.
+nextflow_function {
+
+    name "Test the read choice of the contaminant screen"
+    script "../../subworkflows/local/contaminant_screen/main.nf"
+    function "cdnaReads"
+    tag "functions"
+    tag "contaminant_screen"
+
+    test("gex with a versioned 10x chemistry - read 2") {
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_S01_gex', modality: 'gex', chemistry: '10x_3p_v3' ]
+                input[1] = [ 'L1_R1.fastq.gz', 'L2_R1.fastq.gz' ]
+                input[2] = [ 'L1_R2.fastq.gz', 'L2_R2.fastq.gz' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ 'L1_R2.fastq.gz', 'L2_R2.fastq.gz' ]
+        }
+    }
+
+    test("gex with chemistry auto (10x, version detected by Cell Ranger) - read 2") {
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_S01_gex', modality: 'gex', chemistry: 'auto' ]
+                input[1] = [ 'L1_R1.fastq.gz' ]
+                input[2] = [ 'L1_R2.fastq.gz' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ 'L1_R2.fastq.gz' ]
+        }
+    }
+
+    test("parse_wt - read 1") {
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_P03_parse_wt', modality: 'parse_wt', chemistry: 'parse_v3' ]
+                input[1] = [ 'L1_R1.fastq.gz' ]
+                input[2] = [ 'L1_R2.fastq.gz' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ 'L1_R1.fastq.gz' ]
+        }
+    }
+
+    test("csp is not screened") {
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_S03_csp', modality: 'csp', chemistry: 'auto' ]
+                input[1] = [ 'L1_R1.fastq.gz' ]
+                input[2] = [ 'L1_R2.fastq.gz' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("vdj_t is not screened") {
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_S03_vdj_t', modality: 'vdj_t', chemistry: '10x_5p_v2' ]
+                input[1] = [ 'L1_R1.fastq.gz' ]
+                input[2] = [ 'L1_R2.fastq.gz' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+}

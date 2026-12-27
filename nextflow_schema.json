@@ -202,7 +202,7 @@
                 "genome": {
                     "type": "string",
                     "description": "Key into the genome definitions of the site configuration (params.genomes).",
-                    "help_text": "An entry may define fasta, gtf, cellranger_index, cellranger_vdj_index, star_index, splitpipe_index, flex_probe_set and kraken_db. An explicitly set parameter of the same name wins.",
+                    "help_text": "An entry may define fasta, gtf, cellranger_index, cellranger_vdj_index, starsolo_index, splitpipe_index, flex_probe_set and kraken_db. An explicitly set parameter of the same name wins; --star_index wins over the entry's starsolo_index. An entry's star_index field (a bulk RNA-seq index) is not used.",
                     "fa_icon": "fas fa-book"
                 },
                 "fasta": {
@@ -237,7 +237,8 @@
                     "type": "string",
                     "format": "path",
                     "exists": true,
-                    "description": "STAR index folder or .tar.gz archive for STARsolo. Built from --fasta and --gtf when not given.",
+                    "description": "STAR index folder or .tar.gz archive for STARsolo (genome field starsolo_index). Built from --fasta and --gtf when not given.",
+                    "help_text": "A given index is compared with the gene table: genes of the index that the table lacks stop the run. With --extra_fasta the index is built again.",
                     "fa_icon": "fas fa-bezier-curve"
                 },
                 "splitpipe_index": {
@@ -282,6 +283,12 @@
                     "exists": true,
                     "description": "File with one feature ID per line marking exogenous features (transgenes, reporters) for QC and variable-gene selection.",
                     "fa_icon": "fas fa-list"
+                },
+                "skip_gtf_filter": {
+                    "type": "boolean",
+                    "description": "Use the GTF as it is: no biotype filter before an index is built.",
+                    "help_text": "By default the GTF is filtered by gene and transcript biotype (protein-coding, lncRNA, IG and TR types; no readthrough or PAR transcripts) before any index is built. Needed for a GTF without gene_type or gene_biotype attributes.",
+                    "fa_icon": "fas fa-filter"
                 },
                 "save_reference": {
                     "type": "boolean",

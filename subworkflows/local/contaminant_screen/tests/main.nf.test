@@ -1,0 +1,352 @@
+//
+// CONTAMINANT_SCREEN on the two-lane libraries of magic-testdata/scrnaseq/pbmc_tiny/ (through
+// MAGIC_TESTDATA_BASE) and on public fixtures from nf-core/test-datasets, modules branch,
+// pinned to commit b875f9779b20a29b824bc4c28c6f6bde6635f110: the sarscov2 Kraken2 + Bracken test
+// database (unpacked in `setup` with the installed untar module) and the sarscov2 reads. Local
+// fixtures: tests/fixtures/contaminant_screen/ (see its README.md). The pipeline's
+// conf/modules.config and the test profile (bracken_read_length = 100) are in force.
+//
+// Input order: ch_libraries ([ library_meta, [ fastq_1, ... ], [ fastq_2, ... ] ]),
+// ch_kraken_db, bracken_level.
+//
+// The pbmc_tiny reads: read 1 is 28 bases (barcode and UMI) with ' 1:N:' in its header, read 2
+// is 91 bases (cDNA) with ' 2:N:'; the lane is the fourth field of the read name. They are
+// human reads, which classify against nothing in the sarscov2 database.
+//
+// Kraken2 report columns: percentage, clade reads, direct reads, rank code, taxid, name.
+//
+nextflow_workflow {
+
+    name "Test Subworkflow CONTAMINANT_SCREEN"
+    script "../main.nf"
+    workflow "CONTAMINANT_SCREEN"
+
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "contaminant_screen"
+
+    def DB = 'https://raw.githubusercontent.com/nf-core/test-datasets/b875f9779b20a29b824bc4c28c6f6bde6635f110/data/genomics/sarscov2/genome/db/kraken2_bracken.tar.gz'
+    def SARS = 'https://raw.githubusercontent.com/nf-core/test-datasets/b875f9779b20a29b824bc4c28c6f6bde6635f110/data/genomics/sarscov2/illumina/fastq/'
+    def tiny = { String name -> "${System.getenv('MAGIC_TESTDATA_BASE') ?: new File('../magic-testdata').canonicalPath}/scrnaseq/pbmc_tiny/fastq/${name}".toString() }
+    def placeholder = { String name -> "${System.getenv('MAGIC_TESTDATA_BASE') ?: new File('../magic-testdata').canonicalPath}/scrnaseq/pipeline/fastq/${name}".toString() }
+    def files = { List paths -> '[ ' + paths.collect { p -> "file('${p}', checkIfExists: true)" }.join(', ') + ' ]' }
+    def library = { String id, String sample, String modality, String chemistry, List r1, List r2 ->
+        "[ [ id: '${id}', capture_id: '${sample}', sample: '${sample}', modality: '${modality}', chemistry: '${chemistry}', single_end: true ], ${files(r1)}, ${files(r2)} ]"
+    }
+
+    def name = { item -> new File(item.toString()).name }
+    def tasks = { wf -> wf.trace.tasks().collect { t -> t.name } }
+    def fastqRecords = { Object fastq ->
+        def lines = new java.util.zip.GZIPInputStream(new FileInputStream(fastq.toString())).getText('ASCII').readLines()
+        lines.collate(4).collect { rec -> [ head: rec[0], seq: rec[1] ] }
+    }
+    def json = { Object f -> new groovy.json.JsonSlurper().parse(new File(f.toString())) }
+    def screen = { wf -> json(wf.out.screen_mqc.find { item -> name(item).endsWith('_screening_mqc.json') }) }
+    def reportRows = { Object report -> new File(report.toString()).readLines().collect { line -> line.split('\t', -1) as List } }
+    def screened = { rows -> rows.findAll { row -> row[3] == 'U' || (row[3] == 'R' && row[4].trim() == '1') }.sum(0L) { row -> row[1] as long } }
+
+    test("two-lane gex library and a csp library - one subsample of read 2 over both lanes, csp not screened") {
+
+        setup {
+            run("UNTAR") {
+                script "../../../../modules/nf-core/untar/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'kraken2_bracken' ], file('${DB}') ]
+                    """
+                }
+            }
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                kraken_subsample_n = 1000
+            }
+            workflow {
+                """
+                input[0] = channel.of(
+                    ${library('PRJ043_S01_gex', 'PRJ043_S01', 'gex', '10x_3p_v3',
+                        [ tiny('PRJ043_S01_S1_L001_R1_001.fastq.gz'), tiny('PRJ043_S01_S1_L002_R1_001.fastq.gz') ],
+                        [ tiny('PRJ043_S01_S1_L001_R2_001.fastq.gz'), tiny('PRJ043_S01_S1_L002_R2_001.fastq.gz') ])},
+                    ${library('PRJ043_S01_csp', 'PRJ043_S01', 'csp', '10x_3p_v3',
+                        [ placeholder('PRJ042_S03_csp_S4_L001_R1_001.fastq.gz') ],
+                        [ placeholder('PRJ042_S03_csp_S4_L001_R2_001.fastq.gz') ])}
+                )
+                input[1] = UNTAR.out.untar.collect()
+                input[2] = 'S'
+                """
+            }
+        }
+
+        then {
+            def names = tasks(workflow)
+            def records = fastqRecords(workflow.out.subsample[0][1])
+            def counts = json(workflow.out.subsample_counts[0][1])
+            def kraken = reportRows(workflow.out.kraken_report[0][1])
+            def gex = screen(workflow).data.PRJ043_S01_gex
+            assert workflow.success
+            assertAll(
+                // The csp library is not screened: one subsample, one Kraken2 task, one table row
+                { assert names.count { t -> t.contains('POOLED_SUBSAMPLE') } == 1 },
+                { assert names.any { t -> t.contains('POOLED_SUBSAMPLE (PRJ043_S01_gex)') } && !names.any { t -> t.contains('PRJ043_S01_csp') } },
+                { assert workflow.out.kraken_report.collect { item -> item[0].id } == [ 'PRJ043_S01_gex' ] },
+                { assert screen(workflow).data.keySet() == [ 'PRJ043_S01_gex' ] as Set },
+                // One subsample of the stated size, all of it read 2 (91 bases, ' 2:N:' in the header) ...
+                { assert records.size() == 1000 },
+                { assert records.every { rec -> rec.head.contains(' 2:N:') && rec.seq.length() == 91 } },
+                // ... drawn from both lanes together (the lane is the fourth field of the read name)
+                { assert records.collect { rec -> rec.head.tokenize(':')[3] }.unique().sort() == [ '1', '2' ] },
+                { assert counts == [ lanes: [ [ file: 'PRJ043_S01_S1_L001_R2_001.fastq.gz', reads: 64256 ], [ file: 'PRJ043_S01_S1_L002_R2_001.fastq.gz', reads: 63805 ] ], pool_reads: 128061, requested_reads: 1000, subsampled_reads: 1000, seed: 42 ] },
+                // Kraken2 was given the subsample, single-end
+                { assert screened(kraken) == 1000 },
+                { assert !new File(workflow.out.kraken_report[0][1].toString()).parentFile.listFiles().find { f -> f.name == '.command.sh' }.text.contains('--paired') },
+                // The table: the canonical sample, both lanes, the pool and the reads screened
+                { assert gex.sample == 'PRJ043_S01' && gex.lanes == 2 && gex.screened_pool_reads == 128061 && gex.library_reads == 128061 && gex.reads_screened == 1000 },
+                // Human reads against the sarscov2 database: nothing classified, so no Bracken
+                { assert gex.classified_pct == 0.0 && gex.counts_from == 'Kraken2' },
+                { assert !names.any { t -> t.contains('BRACKEN_BRACKEN') } },
+                { assert new File("${metaDir}/nextflow.log").text.contains("Library 'PRJ043_S01_gex': no taxon at rank 'S' with at least 10 reads in the Kraken2 report; Bracken is skipped for this library") },
+                { assert workflow.out.multiqc_files.collect { item -> name(item) } == [ 'PRJ043_S01_gex.kraken2.report.txt' ] },
+                // Published by default: the Krona plots only; kraken2/ and bracken/ need --save_qc_files
+                { assert !new File("${params.outdir}/kraken2").exists() && !new File("${params.outdir}/bracken").exists() },
+                { assert new File("${params.outdir}/krona").list().sort() == [ 'PRJ043_S01_gex.krona.html', 'kraken2_krona.html' ] },
+                { assert snapshot(
+                    workflow.out.subsample,
+                    workflow.out.subsample_counts,
+                    workflow.out.multiqc_files.collect { item -> name(item) }
+                ).match() }
+            )
+        }
+    }
+
+    test("Bracken runs on a positive control - a gex library of two lanes and a Parse library screened on read 1") {
+
+        setup {
+            run("UNTAR") {
+                script "../../../../modules/nf-core/untar/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'kraken2_bracken' ], file('${DB}') ]
+                    """
+                }
+            }
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                """
+                input[0] = channel.of(
+                    ${library('PRJ042_K01_gex', 'PRJ042_K01', 'gex', 'auto',
+                        [ tiny('PRJ043_S01_S1_L001_R1_001.fastq.gz'), tiny('PRJ043_S01_S1_L002_R1_001.fastq.gz') ],
+                        [ SARS + 'test_1.fastq.gz', SARS + 'test_2.fastq.gz' ])},
+                    ${library('PRJ042_P01_parse_wt', 'PRJ042_P01', 'parse_wt', 'parse_v3',
+                        [ SARS + 'test_1.fastq.gz' ],
+                        [ "${baseDir}/tests/fixtures/contaminant_screen/few_reads_1.fastq.gz".toString() ])}
+                )
+                input[1] = UNTAR.out.untar.collect()
+                input[2] = 'S'
+                """
+            }
+        }
+
+        then {
+            def names = tasks(workflow)
+            def table = screen(workflow).data
+            def k01 = table.PRJ042_K01_gex
+            def p01 = table.PRJ042_P01_parse_wt
+            def k01_report = workflow.out.kraken_report.find { item -> item[0].id == 'PRJ042_K01_gex' }[1]
+            def bracken = workflow.out.bracken_report.find { item -> item[0].id == 'PRJ042_K01_gex' }[1]
+            def bracken_top = new File(bracken.toString()).readLines().drop(1).collect { line -> line.split('\t', -1) as List }.max { row -> row[5] as long }
+            assert workflow.success
+            assertAll(
+                // Two lanes of 100 reads, fewer than the subsample size: every read is screened
+                { assert k01.lanes == 2 && k01.screened_pool_reads == 200 && k01.reads_screened == 200 },
+                { assert screened(reportRows(k01_report)) == 200 },
+                // Parse: read 1 (100 sarscov2 reads) is screened, not read 2 (5 reads)
+                { assert p01.lanes == 1 && p01.screened_pool_reads == 100 && p01.reads_screened == 100 },
+                // Bracken ran for both; the top taxon is Bracken's estimate
+                { assert names.count { t -> t.contains('BRACKEN_BRACKEN') } == 2 },
+                { assert k01.counts_from == 'Bracken' && k01.rank == 'S' },
+                { assert k01.top1_name == bracken_top[0] && k01.top1_reads == (bracken_top[5] as long) },
+                { assert Math.abs(k01.top1_pct_screened - 100.0 * (bracken_top[5] as long) / k01.reads_screened) < 0.0001 },
+                { assert k01.top1_pct_library == k01.top1_pct_screened },
+                { assert Math.abs(k01.classified_pct + k01.unclassified_pct - 100.0) < 0.001 },
+                { assert new File(k01_report.toString()).parentFile.listFiles().find { f -> f.name == '.command.sh' }.text.contains('--confidence 0.05 --minimum-hit-groups 3') },
+                // Exactly one MultiQC file per library: the Bracken kraken-style report
+                { assert workflow.out.multiqc_files.collect { item -> name(item) }.sort() == [ 'PRJ042_K01_gex.kraken2.report_bracken.txt', 'PRJ042_P01_parse_wt.kraken2.report_bracken.txt' ] },
+                { assert !new File("${params.outdir}/kraken2").exists() && !new File("${params.outdir}/bracken").exists() },
+                { assert new File("${params.outdir}/krona").list().sort() == [ 'PRJ042_K01_gex.krona.html', 'PRJ042_P01_parse_wt.krona.html', 'kraken2_krona.html' ] },
+                { assert new File("${params.outdir}/krona/PRJ042_K01_gex.krona.html").text.with { t -> t.contains('<krona') && t.contains('Severe_acute_respiratory_syndrome') } },
+                { assert snapshot(
+                    workflow.out.bracken_report.collect { item -> item[1] }.sort { f -> name(f) },
+                    workflow.out.multiqc_files.collect { item -> name(item) }.sort()
+                ).match() }
+            )
+        }
+    }
+
+    test("below the Bracken threshold") {
+
+        setup {
+            run("UNTAR") {
+                script "../../../../modules/nf-core/untar/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'kraken2_bracken' ], file('${DB}') ]
+                    """
+                }
+            }
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                """
+                input[0] = channel.of(
+                    ${library('PRJ042_K03_gex', 'PRJ042_K03', 'gex', '10x_3p_v3',
+                        [ tiny('PRJ043_S01_S1_L001_R1_001.fastq.gz') ],
+                        [ "${baseDir}/tests/fixtures/contaminant_screen/few_reads_1.fastq.gz".toString() ])}
+                )
+                input[1] = UNTAR.out.untar.collect()
+                input[2] = 'S'
+                """
+            }
+        }
+
+        then {
+            def kraken = reportRows(workflow.out.kraken_report[0][1])
+            def at_s = kraken.findAll { row -> row[3] == 'S' }.collect { row -> row[1] as long }
+            assert workflow.success
+            assertAll(
+                // The case: reads classify at rank S, but fewer than Bracken's threshold of 10
+                { assert at_s.size() > 0 && at_s.max() > 0 && at_s.max() < 10 },
+                { assert !tasks(workflow).any { t -> t.contains('BRACKEN_BRACKEN') } },
+                { assert workflow.out.multiqc_files.collect { item -> name(item) } == [ 'PRJ042_K03_gex.kraken2.report.txt' ] },
+                { assert screen(workflow).data.PRJ042_K03_gex.counts_from == 'Kraken2' },
+                { assert new File("${metaDir}/nextflow.log").text.contains("Library 'PRJ042_K03_gex': no taxon at rank 'S' with at least 10 reads") }
+            )
+        }
+    }
+
+    test("an empty FASTQ passes through the guard") {
+
+        setup {
+            run("UNTAR") {
+                script "../../../../modules/nf-core/untar/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'kraken2_bracken' ], file('${DB}') ]
+                    """
+                }
+            }
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                """
+                input[0] = channel.of(
+                    ${library('PRJ042_K03_gex', 'PRJ042_K03', 'gex', '10x_3p_v3',
+                        [ tiny('PRJ043_S01_S1_L001_R1_001.fastq.gz') ],
+                        [ "${baseDir}/tests/fixtures/contaminant_screen/few_reads_1.fastq.gz".toString() ])},
+                    ${library('PRJ042_E01_gex', 'PRJ042_E01', 'gex', '10x_3p_v3',
+                        [ "${baseDir}/tests/fixtures/contaminant_screen/empty_1.fastq.gz".toString() ],
+                        [ "${baseDir}/tests/fixtures/contaminant_screen/empty_1.fastq.gz".toString() ])}
+                )
+                input[1] = UNTAR.out.untar.collect()
+                input[2] = 'S'
+                """
+            }
+        }
+
+        then {
+            def names = tasks(workflow)
+            def table = screen(workflow).data
+            assert workflow.success
+            assertAll(
+                // The empty library is subsampled (an empty subsample) and stops at the guard
+                { assert names.count { t -> t.contains('POOLED_SUBSAMPLE') } == 2 },
+                { assert names.count { t -> t.contains('KRAKEN2_KRAKEN2') } == 1 },
+                { assert workflow.out.kraken_report.collect { item -> item[0].id } == [ 'PRJ042_K03_gex' ] },
+                { assert fastqRecords(workflow.out.subsample.find { item -> item[0].id == 'PRJ042_E01_gex' }[1]) == [] },
+                // Exactly one warning line for the empty library
+                { assert new File("${metaDir}/nextflow.log").readLines().count { line -> line.contains("Library 'PRJ042_E01_gex': no reads to screen for contaminants (its cDNA subsample is empty)") } == 1 },
+                // The table says what was screened: nothing
+                { assert table.PRJ042_E01_gex == [ sample: 'PRJ042_E01', lanes: 1, reads_screened: 0, screened_pool_reads: 0, library_reads: 0, counts_from: 'none', rank: 'S' ] },
+                { assert table.PRJ042_K03_gex.reads_screened == 5 },
+                { assert !workflow.out.multiqc_files.any { item -> name(item).contains('PRJ042_E01') } },
+                { assert new File("${params.outdir}/krona").list().sort() == [ 'PRJ042_K03_gex.krona.html', 'kraken2_krona.html' ] }
+            )
+        }
+    }
+
+    test("two libraries - stub") {
+
+        options "-stub"
+
+        setup {
+            run("UNTAR") {
+                script "../../../../modules/nf-core/untar/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'kraken2_bracken' ], file('${DB}') ]
+                    """
+                }
+            }
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            workflow {
+                """
+                input[0] = channel.of(
+                    ${library('PRJ043_S01_gex', 'PRJ043_S01', 'gex', '10x_3p_v3',
+                        [ tiny('PRJ043_S01_S1_L001_R1_001.fastq.gz'), tiny('PRJ043_S01_S1_L002_R1_001.fastq.gz') ],
+                        [ tiny('PRJ043_S01_S1_L001_R2_001.fastq.gz'), tiny('PRJ043_S01_S1_L002_R2_001.fastq.gz') ])},
+                    ${library('PRJ043_S02_gex', 'PRJ043_S02', 'gex', '10x_3p_v3',
+                        [ tiny('PRJ043_S02_S2_L001_R1_001.fastq.gz') ],
+                        [ tiny('PRJ043_S02_S2_L001_R2_001.fastq.gz') ])},
+                    ${library('PRJ043_S02_vdj_t', 'PRJ043_S02', 'vdj_t', '10x_5p_v2',
+                        [ placeholder('PRJ042_S03_vdjt_S5_L001_R1_001.fastq.gz') ],
+                        [ placeholder('PRJ042_S03_vdjt_S5_L001_R2_001.fastq.gz') ])}
+                )
+                input[1] = UNTAR.out.untar.collect()
+                input[2] = 'S'
+                """
+            }
+        }
+
+        then {
+            def names = tasks(workflow)
+            assert workflow.success
+            assertAll(
+                // Both guards are bypassed in stub runs, even for the empty stub subsamples; the
+                // vdj_t library is not screened
+                { assert names.count { t -> t.contains('POOLED_SUBSAMPLE') } == 2 },
+                { assert names.count { t -> t.contains('KRAKEN2_KRAKEN2') } == 2 },
+                { assert names.count { t -> t.contains('BRACKEN_BRACKEN') } == 2 },
+                // One screening-table task for both libraries
+                { assert names.count { t -> t.contains('KRAKEN_SCREEN_TABLE') } == 1 },
+                // Krona: one plot per library and one combined plot
+                { assert names.count { t -> t.contains('KRONA_SAMPLE') } == 2 && names.count { t -> t.contains('KRONA_COMBINED') } == 1 },
+                { assert new File("${params.outdir}/krona").list().sort() == [ 'PRJ043_S01_gex.krona.html', 'PRJ043_S02_gex.krona.html', 'kraken2_krona.html' ] },
+                { assert workflow.out.screen_mqc.size() == 2 },
+                { assert snapshot(
+                    workflow.out.kraken_report.collect { item -> name(item[1]) }.sort(),
+                    workflow.out.bracken_report.collect { item -> name(item[1]) }.sort(),
+                    workflow.out.multiqc_files.collect { item -> name(item) }.sort()
+                ).match() }
+            )
+        }
+    }
+}

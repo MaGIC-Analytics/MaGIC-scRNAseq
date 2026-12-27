@@ -1,14 +1,17 @@
 // Every valid --input table of magic-testdata/scrnaseq/pipeline/input/ passes the start-up checks
 // with the options its README names, and the run ends after MultiQC. Each test passes a copy of
 // the table with its paths resolved (tests/lib/FixtureTables.groovy). "Cell Ranger" runs set
-// --aligner auto and clear the test profile's --starsolo_whitelist; the placeholder genome and GTF
-// of the test profile let every aligner's index be built, so no index is set.
-// Stub runs: the assertions are on success, on the one task (MULTIQC) and on what is published
-// (multiqc/ and pipeline_info/ with its versions.yml files); no output tree is snapshotted.
+// --aligner auto and clear the test profile's --starsolo_whitelist; the genome and GTF of the test
+// profile let every aligner's index be built, so no index is set.
+// Stub runs: the assertions are on success, on the tasks that run (the reference preparation, the
+// read QC and contaminant screen, and MULTIQC) and on what is published (krona/, multiqc/ and
+// pipeline_info/ with its versions.yml files); no output tree is snapshotted. The placeholder
+// Kraken folder of the fixtures stands for the database (tests/placeholder_kraken_db.config).
 nextflow_pipeline {
 
     name "Test valid --input tables"
     script "../main.nf"
+    config "./placeholder_kraken_db.config"
     tag "pipeline"
     tag "inputs_fastq"
 
@@ -26,8 +29,14 @@ nextflow_pipeline {
         }
         then {
             assert workflow.success
-            assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] } == [ 'MULTIQC' ]
-            assert new File(params.outdir).list().sort() == [ 'multiqc', 'pipeline_info' ]
+            // The reference preparation without a STAR index (every library is on Cell Ranger), the
+            // read QC and contaminant screen of the two libraries, and MultiQC
+            assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
+                'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
+                'KRAKEN2_KRAKEN2', 'KRAKEN2_KRAKEN2', 'KRAKENTOOLS_KREPORT2KRONA', 'KRAKENTOOLS_KREPORT2KRONA',
+                'KRAKEN_SCREEN_TABLE', 'KRONA_COMBINED', 'KRONA_SAMPLE', 'KRONA_SAMPLE', 'MULTIQC',
+                'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE', 'TRANSGENE_APPEND' ]
+            assert new File(params.outdir).list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
     }

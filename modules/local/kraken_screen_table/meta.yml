@@ -1,0 +1,130 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "kraken_screen_table"
+description: |
+  The contaminant screen of all screened libraries as shares of the library, in one task,
+  written as two MultiQC custom-content files: a table (its own section, placed after
+  the Kraken section) and two General Statistics columns. The screened reads of a library are
+  a random subsample of its cDNA read drawn from all its lanes together (POOLED_SUBSAMPLE). A
+  local module of magic-scrnaseq. Python standard library only.
+
+  Per library: `sample` (its canonical sample); `lanes` (the lane files the subsample was drawn
+  from); `reads_screened` (classified plus unclassified in the Kraken2 report: what Kraken2 was
+  given; 0 for a library without a Kraken2 report, whose subsample held no read);
+  `classified_pct` and `unclassified_pct` (from the Kraken2 report, also when Bracken ran);
+  `screened_pool_reads` (the reads of the cDNA read over all lanes, the sum of the lanes' counts
+  of the subsample, from which the subsample is drawn); `library_reads` (the pool itself, as the
+  reads are not trimmed, so `pct_library` equals `pct_screened`); `counts_from` (Bracken,
+  Kraken2, or none where no read was screened) and `rank`; and for each of the top five taxa at
+  `rank` (Bracken's `new_est_reads` when Bracken ran, else the Kraken2 clade count at exactly
+  that rank code) `name`, `reads`, `pct_screened` = reads / `reads_screened` x 100 and
+  `pct_library` = `pct_screened` x `screened_pool_reads` / `library_reads` (left out when either
+  count is missing). Percentages are rounded to four decimals. The General Statistics file gives
+  the top taxon's `pct_library` (`top_taxon_pct_library`) and its name (`top_taxon_name`).
+
+  `task.ext.args` takes no option; any option stops the task.
+keywords:
+  - kraken2
+  - bracken
+  - contamination
+  - multiqc
+tools:
+  - "python":
+      description: "Python programming language (standard library only)"
+      homepage: "https://www.python.org/"
+      documentation: "https://docs.python.org/3/"
+      tool_dev_url: "https://github.com/python/cpython"
+      licence: ["PSF-2.0"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: |
+          Groovy Map naming the task, e.g. `[ id:'kraken_screen' ]`; `meta.id` is the default prefix
+    - samples:
+        type: list
+        description: |
+          One map per screened library: `id` (the library), `sample` (its canonical sample), and
+          the file names of its inputs `kraken2`, `bracken` (each null when absent) and
+          `subsample` (required)
+    - kraken_reports:
+        type: file
+        description: Kraken2 reports of the libraries whose subsample held reads (staged under `kraken2/`), or `[]`
+        pattern: "*.kraken2.report.txt"
+    - bracken_reports:
+        type: file
+        description: Bracken abundance tables of the libraries where Bracken ran (staged under `bracken/`), or `[]`
+        pattern: "*.tsv"
+    - subsample_counts:
+        type: file
+        description: The counts POOLED_SUBSAMPLE wrote for each library (staged under `subsample/`)
+        pattern: "*.subsample.json"
+        ontologies:
+          - edam: http://edamontology.org/format_3464 # JSON
+  - rank:
+      type: string
+      description: Rank code of the top taxa (`bracken_level`), one of S, G, F, O, C, P, K, D
+output:
+  mqc:
+    - - meta:
+          type: map
+          description: |
+            Groovy Map naming the task, e.g. `[ id:'kraken_screen' ]`
+      - "${prefix}_screening_mqc.json":
+          type: file
+          description: |
+            MultiQC custom content, table `kraken_screening` (stored by MultiQC as
+            `multiqc_kraken_screening_table`)
+          pattern: "*_screening_mqc.json"
+          ontologies:
+            - edam: http://edamontology.org/format_3464 # JSON
+      - "${prefix}_library_mqc.json":
+          type: file
+          description: |
+            MultiQC custom content, General Statistics columns `top_taxon_pct_library` and
+            `top_taxon_name`
+          pattern: "*_library_mqc.json"
+          ontologies:
+            - edam: http://edamontology.org/format_3464 # JSON
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+topics:
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version (runs upstream of MultiQC)
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+containers:
+  docker:
+    linux/arm64:
+      name: community.wave.seqera.io/library/python:3.14.5--63cd87da376d0b6e
+      build_id: bd-63cd87da376d0b6e_1
+      scan_id: sc-d6f25ed8585fa689_1
+    linux/amd64:
+      name: community.wave.seqera.io/library/python:3.14.5--de7566bbce1bfa41
+      build_id: bd-de7566bbce1bfa41_1
+      scan_id: sc-8d27fb74624d60a5_1
+  singularity:
+    linux/arm64:
+      name: oras://community.wave.seqera.io/library/python:3.14.5--9da127fe60f5d9e3
+      build_id: bd-9da127fe60f5d9e3_1
+      https: https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/01/01e0e15b39748164d9a6dc87e4ffcfbecaac35dab3b8e6715d7c93b27914d039/data
+    linux/amd64:
+      name: oras://community.wave.seqera.io/library/python:3.14.5--c410ab7a0ef2f334
+      build_id: bd-c410ab7a0ef2f334_1
+      https: https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/13/1340bf9bd68b2760272dfa0f7d62b3d6703505fd6899fd98407f2225e3917213/data
+  conda:
+    linux/amd64:
+      lock_file: modules/local/kraken_screen_table/.conda-lock/linux_amd64-bd-de7566bbce1bfa41_1.txt
+    linux/arm64:
+      lock_file: modules/local/kraken_screen_table/.conda-lock/linux_arm64-bd-63cd87da376d0b6e_1.txt
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

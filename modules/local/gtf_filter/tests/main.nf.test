@@ -1,0 +1,133 @@
+nextflow_process {
+
+    name "Test Process GTF_FILTER"
+    script "../main.nf"
+    process "GTF_FILTER"
+    config "./nextflow.config"
+
+    tag "modules"
+    tag "modules_local"
+    tag "gtf_filter"
+
+    // A file of the real tiny fixture's reference (MAGIC_TESTDATA_BASE, or the sibling checkout)
+    def tinyRef = { String name -> "${System.getenv('MAGIC_TESTDATA_BASE') ?: new File('../magic-testdata').canonicalPath}/scrnaseq/pbmc_tiny/reference/${name}".toString() }
+    // Everything a failed task printed (its error report included)
+    def failureText = { proc -> (proc.stdout + proc.stderr + [proc.errorReport ?: '']).join('\n') }
+    // The table of what the filter kept and removed: one map per gene type
+    def table = { proc ->
+        def lines = path(proc.out.removed[0][1]).readLines()
+        def header = lines[0].split('\t') as List
+        lines.drop(1).collect { line -> [ header, line.split('\t', -1) as List ].transpose().collectEntries { kv -> [ (kv[0]): kv[0] == 'gene_type' ? kv[1] : kv[1] as int ] } }
+    }
+    // The gene records of a GTF as a map of gene_id to its attributes text
+    def geneRecords = { Object gtf_path ->
+        path(gtf_path).readLines()
+            .findAll { line -> !line.startsWith('#') && line.split('\t')[2] == 'gene' }
+            .collectEntries { line -> [ (line.split('\t')[8].find(/gene_id "([^"]+)"/) { _m, id -> id }): line.split('\t')[8] ] }
+    }
+
+    test("pbmc_tiny mini GTF - pseudogenes, the readthrough gene and small RNA genes removed") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'genome' ], file('${tinyRef('genes.gtf.gz')}', checkIfExists: true) ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = table(process)
+            def kept = geneRecords(process.out.gtf[0][1])
+            def names = kept.values().collect { attrs -> attrs.find(/gene_name "([^"]+)"/) { _m, n -> n } }
+            def types = kept.values().collect { attrs -> attrs.find(/gene_type "([^"]+)"/) { _m, t -> t } }.unique().sort()
+            def input_genes = new java.util.zip.GZIPInputStream(new FileInputStream(tinyRef('genes.gtf.gz')))
+                .newReader().readLines().count { line -> !line.startsWith('#') && line.split('\t')[2] == 'gene' }
+            assertAll(
+                // The table adds up, row by row and in total, to the genes of the input and the output
+                { assert rows.every { r -> r.genes_in == r.genes_kept + r.genes_removed && r.transcripts_in == r.transcripts_kept + r.transcripts_removed } },
+                { assert rows.sum { r -> r.genes_in } == input_genes && input_genes == 111 },
+                { assert rows.sum { r -> r.genes_kept } == kept.size() && kept.size() == 63 },
+                // The pseudogenes of the fixture (one rRNA pseudogene among them) are removed
+                { assert [ 'RPL32P29', 'GPR160P1', 'RHOQP1', 'IFT122P1', 'RNA5SP384' ].every { n -> !(n in names) } },
+                { assert !kept.containsKey('ENSG00000278009.1') && !kept.keySet().any { id -> id.startsWith('ENSG00000278009') } },
+                // The readthrough gene over RPL32 is removed; RPL32 and RPS29 (which holds RPL32P29) stay
+                { assert !kept.keySet().any { id -> id.startsWith('ENSG00000289809') } },
+                { assert 'RPL32' in names && 'RPS29' in names },
+                { assert !path(process.out.gtf[0][1]).text.contains('readthrough_transcript') },
+                // Kept genes: markers, MALAT1, the 13 protein-coding mitochondrial genes; no small RNA gene
+                { assert [ 'GNLY', 'CD3E', 'MALAT1', 'MT-CO1', 'HBB' ].every { n -> n in names } },
+                { assert names.count { n -> n.startsWith('MT-') } == 13 },
+                { assert types == [ 'lncRNA', 'protein_coding' ] },
+                { assert rows.find { r -> r.gene_type == 'protein_coding' } == [ gene_type: 'protein_coding', genes_in: 44, genes_kept: 43, genes_removed: 1, transcripts_in: 714, transcripts_kept: 712, transcripts_removed: 2 ] },
+                { assert rows.find { r -> r.gene_type == 'Mt_tRNA' }.genes_kept == 0 && rows.find { r -> r.gene_type == 'snoRNA' }.genes_kept == 0 },
+                { assert snapshot(process.out.gtf, process.out.removed, process.out.versions).match() }
+            )
+        }
+    }
+
+    test("gene_biotype keys - a readthrough transcript of a kept gene, a gene without a qualifying transcript") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'cases' ], file('${moduleTestDir}/fixtures/biotype_cases.gtf', checkIfExists: true) ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = table(process).collectEntries { r -> [ (r.gene_type): r ] }
+            def text = path(process.out.gtf[0][1]).text
+            def geneLines = { String gtf_text -> gtf_text.readLines().findAll { line -> !line.startsWith('#') && line.split('\t')[2] == 'gene' } }
+            def input_genes = geneLines(new File("${moduleTestDir}/fixtures/biotype_cases.gtf").text)
+            def output_genes = geneLines(text)
+            assertAll(
+                // G1 lost its readthrough transcript (100-900): its gene record shrinks to T1 (100-400),
+                // every other field unchanged
+                { assert output_genes.find { line -> line.contains('gene_id "G1"') } == input_genes.find { line -> line.contains('gene_id "G1"') }.replace('\t100\t900\t', '\t100\t400\t') },
+                // Genes that lost nothing keep their line byte for byte
+                { assert output_genes.findAll { line -> !line.contains('gene_id "G1"') } == input_genes.findAll { line -> line.contains('gene_id "G3"') || line.contains('gene_id "G5"') } },
+                // G1 is kept with its ordinary transcript; its readthrough transcript T2 is removed
+                { assert text.contains('transcript_id "T1"') && !text.contains('transcript_id "T2"') },
+                { assert text.contains('gene_id "G1"') },
+                // G2 has only a retained-intron transcript; G6 has no transcript at all
+                { assert !text.contains('gene_id "G2"') && !text.contains('gene_id "G6"') },
+                // lncRNA and the IG V pseudogene stay, the processed pseudogene goes
+                { assert text.contains('gene_id "G3"') && text.contains('gene_id "G5"') && !text.contains('gene_id "G4"') },
+                // The comment line is not copied
+                { assert !text.contains('#!genome-build') },
+                { assert rows.protein_coding == [ gene_type: 'protein_coding', genes_in: 2, genes_kept: 1, genes_removed: 1, transcripts_in: 3, transcripts_kept: 1, transcripts_removed: 2 ] },
+                { assert rows.TR_C_gene == [ gene_type: 'TR_C_gene', genes_in: 1, genes_kept: 0, genes_removed: 1, transcripts_in: 0, transcripts_kept: 0, transcripts_removed: 0 ] },
+                { assert rows.keySet() == [ 'protein_coding', 'lncRNA', 'processed_pseudogene', 'IG_V_pseudogene', 'TR_C_gene' ] as Set }
+            )
+        }
+    }
+
+    test("a GTF without biotype attributes stops the task") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'no_biotype' ], file('${moduleTestDir}/fixtures/no_biotype.gtf', checkIfExists: true) ]
+                """
+            }
+        }
+        then {
+            assert process.failed
+            assert failureText(process).contains('has neither gene_type nor gene_biotype attributes, so it cannot be filtered by biotype; set --skip_gtf_filter to use it unfiltered')
+        }
+    }
+
+    test("pbmc_tiny mini GTF - stub") {
+        options "-stub"
+        when {
+            process {
+                """
+                input[0] = [ [ id:'genome' ], file('${tinyRef('genes.gtf.gz')}', checkIfExists: true) ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert snapshot(process.out).match()
+        }
+    }
+}

@@ -6,15 +6,101 @@ This document describes the output produced by the pipeline. Most of the plots a
 
 The directories listed below will be created in the results directory after the pipeline has finished. All paths are relative to the top-level results directory.
 
-This version (0.1.0dev) has no analysis step yet: a run writes `multiqc/` and `pipeline_info/`.
-Nothing else is published unless a `--save_*` option asks for it, once the steps it names exist.
+This version (0.1.0dev) has no analysis step yet: a run writes `multiqc/` and `pipeline_info/`,
+and a run from FASTQ files with the contaminant screen also `krona/`. Nothing else is published
+unless a `--save_*` option asks for it: `--save_reference` publishes the reference a run from
+FASTQ files prepares, `--save_qc_files` the FastQC, Kraken2 and Bracken files.
 
 ## Pipeline overview
 
 The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes data using the following steps:
 
+- [Reference](#reference) - The reference a run from FASTQ files prepares (with `--save_reference`)
+- [Read QC](#read-qc) - FastQC on every library of a run from FASTQ files (with `--save_qc_files`)
+- [Contaminant screen](#contaminant-screen) - Kraken2, Bracken and Krona on the cDNA read of each gene-expression library
 - [MultiQC](#multiqc) - Aggregate report describing results and QC from the whole pipeline
 - [Pipeline information](#pipeline-information) - Report metrics generated during the workflow execution
+
+### Reference
+
+<details markdown="1">
+<summary>Output files</summary>
+
+- `reference/` (only with `--save_reference`)
+  - `genome.gtf_filter.tsv`: per gene type, the genes and transcripts the filter kept and
+    removed.
+  - `genome.fa`, `genome.gtf`: the genome FASTA and the one final GTF (filtered unless
+    `--skip_gtf_filter`, with the `--extra_fasta` records and their GTF records); written when an
+    index is built or extra records are given.
+  - `genome.notes.txt`: GTF attributes filled in and genes generated for extra records (also
+    in the run's log).
+  - `genes.tsv`: one row per gene of the final GTF: `gene_id_versioned`, `gene_id` (without
+    version), `gene_symbol` (`gene_name`, else `gene_id`), `gene_type`, `chromosome`, `start`,
+    `end`, `strand`, `is_exogenous`.
+  - `genes_summary.json`: the number of genes, of exogenous features, of genes without
+    `gene_name` and of gene symbols that several genes share.
+  - `genes_notes.txt`: notes of the comparison of a given STAR index with the gene table, each
+    starting with `info:` (genes left out of the table) or `warning:` (also in the run's log).
+  - `exogenous_features.txt`: the exogenous feature IDs (added genes and `--exogenous_features`),
+    without version, one per line.
+  - `star/`: the STAR index, when one was built.
+
+</details>
+
+The files can be registered as a reference of the site, so that later runs use the built
+index.
+
+### Read QC
+
+<details markdown="1">
+<summary>Output files</summary>
+
+- `fastqc/` (only with `--save_qc_files`)
+  - `<library>_lane<k>_R<r>_fastqc.html`, `<library>_lane<k>_R<r>_fastqc.zip`: the FastQC report
+    of read `r` of lane `k` of a library. `<library>` is `<capture_id>_<modality>` (for example
+    `PRJ042_S01_gex` beside `PRJ042_S01_csp`); lanes are numbered in their order in `--input`.
+
+</details>
+
+[FastQC](http://www.bioinformatics.babraham.ac.uk/projects/fastqc/) runs on every library of a
+run from FASTQ files, one task per library on all its lane files and both reads. The reads are
+not trimmed (the barcode read has a fixed layout) and are read where they are: lanes are never
+concatenated or copied. In MultiQC the two reads of a lane fold under one row,
+`<library>_lane<k>`.
+
+### Contaminant screen
+
+<details markdown="1">
+<summary>Output files</summary>
+
+- `krona/` (runs from FASTQ files, unless `--skip_kraken`)
+  - `<library>.krona.html`: interactive Krona plot of the Kraken2 classification of a library's
+    screened reads.
+  - `kraken2_krona.html`: the same for all screened libraries in one file.
+- `kraken2/` (only with `--save_qc_files`)
+  - `<library>.kraken2.report.txt`: Kraken2 report.
+- `bracken/` (only with `--save_qc_files`, for libraries where Bracken ran)
+  - `<library>.tsv`: Bracken abundance table at `--bracken_level`.
+  - `<library>.kraken2.report_bracken.txt`: Bracken's re-estimate in the Kraken2 report format.
+
+</details>
+
+Each gene-expression library (`gex`, `parse_wt`) is screened on its cDNA read: read 2 of 10x
+libraries, read 1 of Parse libraries. Surface-protein, hashtag and V(D)J libraries are not
+screened. One random subsample of `--kraken_subsample_n` reads (seeded with `--seed`) is drawn
+from all lanes of the library together, without a pooled copy of the library: every read of the
+library has the same chance to be drawn, whichever lane it is in. A library with fewer reads is
+screened whole; a library without reads is not given to Kraken2 and is listed with 0 reads
+screened. [Kraken2](https://github.com/DerrickWood/kraken2) classifies the subsample, and
+[Bracken](https://github.com/jenniferlu717/Bracken) re-estimates the abundance at
+`--bracken_level` where at least one taxon at that rank has 10 reads.
+
+In MultiQC, the "Kraken screening, share of the library" table gives per library its sample,
+lanes, reads screened, % classified and % unclassified, the reads of the cDNA read over all
+lanes (the screened pool and the library), and the top five taxa with their reads, % of the
+screened reads and % of the library (equal here, as the reads are not trimmed). Every
+percentage is a share of the screened reads. The General Statistics table shows the top taxon
+and its share.
 
 ### MultiQC
 

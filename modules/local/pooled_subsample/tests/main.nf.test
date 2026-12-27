@@ -1,0 +1,155 @@
+nextflow_process {
+
+    name "Test Process POOLED_SUBSAMPLE"
+    script "../main.nf"
+    process "POOLED_SUBSAMPLE"
+    config "./nextflow.config"
+
+    tag "modules"
+    tag "modules_local"
+    tag "pooled_subsample"
+
+    // Fixtures (fixtures/README.md): lane1 holds @lane1_read01 to @lane1_read30, lane2 holds
+    // @lane2_read01 to @lane2_read20, in that order. Inputs are built as Nextflow code text.
+    def lanes = { Object dir, List names ->
+        '[ ' + names.collect { n -> "file('${dir}/fixtures/${n}', checkIfExists: true)" }.join(', ') + ' ]'
+    }
+    def input = { Object dir, List names -> "input[0] = [ [ id:'PRJ043_S01_gex' ], ${lanes(dir, names)} ]".toString() }
+
+    // The record names of a gzipped FASTQ, in order
+    def names = { Object fastq ->
+        def lines = new java.util.zip.GZIPInputStream(new FileInputStream(fastq.toString())).getText('ASCII').readLines()
+        lines.withIndex().findAll { _line, i -> i % 4 == 0 }.collect { line, _i -> line.substring(1) }
+    }
+    def counts = { proc -> new groovy.json.JsonSlurper().parse(new File(proc.out.counts[0][1].toString())) }
+    def pooled = (1..30).collect { i -> String.format('lane1_read%02d', i) } + (1..20).collect { i -> String.format('lane2_read%02d', i) }
+    def failureText = { proc -> (proc.stdout + proc.stderr + [proc.errorReport ?: '']).join('\n') }
+
+    test("two lanes - one subsample of the stated size over the pooled reads") {
+        when {
+            process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
+        }
+        then {
+            def got = names(process.out.fastq[0][1])
+            assertAll(
+                { assert process.success },
+                // Exactly 25 distinct records, each from one of the two lanes, in pooled order
+                { assert got.size() == 25 && got.unique(false).size() == 25 },
+                { assert pooled.containsAll(got) },
+                { assert got == got.sort(false) { a, b -> pooled.indexOf(a) <=> pooled.indexOf(b) } },
+                // Both lanes contribute: the sample is drawn from the pool, not from the first lane
+                { assert got.any { n -> n.startsWith('lane1_') } && got.any { n -> n.startsWith('lane2_') } },
+                { assert counts(process) == [ lanes: [ [ file: 'lane1.fastq.gz', reads: 30 ], [ file: 'lane2.fastq.gz', reads: 20 ] ], pool_reads: 50, requested_reads: 25, subsampled_reads: 25, seed: 42 ] },
+                // The same seed gives the same bytes
+                { assert snapshot(process.out.fastq, process.out.counts, process.out.versions).match() }
+            )
+        }
+    }
+
+    test("another seed draws another subsample") {
+        when {
+            params { subsample_args = '--reads 25 --seed 7' }
+            process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
+        }
+        then {
+            def got = names(process.out.fastq[0][1])
+            assertAll(
+                { assert process.success },
+                { assert got.size() == 25 && counts(process).seed == 7 },
+                { assert snapshot(got).match() }
+            )
+        }
+    }
+
+    test("fewer reads than asked for - every read, in order") {
+        when {
+            params { subsample_args = '--reads 100 --seed 42' }
+            process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
+        }
+        then {
+            assertAll(
+                { assert process.success },
+                { assert names(process.out.fastq[0][1]) == pooled },
+                { assert counts(process).pool_reads == 50 && counts(process).subsampled_reads == 50 && counts(process).requested_reads == 100 }
+            )
+        }
+    }
+
+    test("an empty lane beside a lane with reads") {
+        when {
+            params { subsample_args = '--reads 10 --seed 42' }
+            process { input(moduleTestDir, [ 'empty.fastq.gz', 'lane2.fastq.gz' ]) }
+        }
+        then {
+            def got = names(process.out.fastq[0][1])
+            assertAll(
+                { assert process.success },
+                { assert got.size() == 10 && got.every { n -> n.startsWith('lane2_') } },
+                { assert counts(process).lanes == [ [ file: 'empty.fastq.gz', reads: 0 ], [ file: 'lane2.fastq.gz', reads: 20 ] ] }
+            )
+        }
+    }
+
+    test("an empty library - an empty FASTQ and a pool of 0 reads") {
+        when {
+            process { input(moduleTestDir, [ 'empty.fastq.gz' ]) }
+        }
+        then {
+            assertAll(
+                { assert process.success },
+                { assert names(process.out.fastq[0][1]) == [] },
+                { assert counts(process).pool_reads == 0 && counts(process).subsampled_reads == 0 }
+            )
+        }
+    }
+
+    test("a file that is not four lines per record stops the task") {
+        when {
+            process { input(moduleTestDir, [ 'lane1.fastq.gz', 'five_lines.fastq.gz' ]) }
+        }
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert failureText(process).contains('POOLED_SUBSAMPLE input error: five_lines.fastq.gz has 5 lines, which is not four lines per record') }
+            )
+        }
+    }
+
+    test("a file that is not gzip-compressed stops the task") {
+        when {
+            process { input(moduleTestDir, [ 'not_gzip.fastq.gz' ]) }
+        }
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert failureText(process).contains('POOLED_SUBSAMPLE input error: not_gzip.fastq.gz is not gzip-compressed') }
+            )
+        }
+    }
+
+    test("--seed is required") {
+        when {
+            params { subsample_args = '--reads 25' }
+            process { input(moduleTestDir, [ 'lane1.fastq.gz' ]) }
+        }
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert failureText(process).contains('POOLED_SUBSAMPLE input error: ext.args: the following arguments are required: --seed') }
+            )
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+        when {
+            process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
+        }
+        then {
+            assertAll(
+                { assert process.success },
+                { assert snapshot(process.out).match() }
+            )
+        }
+    }
+}

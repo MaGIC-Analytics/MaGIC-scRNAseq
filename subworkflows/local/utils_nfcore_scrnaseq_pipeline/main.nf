@@ -432,6 +432,48 @@ def normaliseMatrixRows(rows, pool_types) {
     }
 }
 
+//
+// The libraries of one capture as channel items, one per library, in the capture's order:
+//   [ library_meta, [ fastq_1, ... ], [ fastq_2, ... ] ]
+// with the lanes in their order in --input; nothing is concatenated or copied. library_meta is
+// [ id, capture_id, sample, modality, chemistry, single_end ]: id is <capture_id>_<modality>,
+// unique in the run because a capture holds at most one library per modality (the rows of one
+// canonical sample, modality and capture are the lanes of one library), and single_end is true
+// for the tools of the read QC, which read the files of one read at a time.
+//
+def captureLibraries(capture_meta, libraries) {
+    return (libraries ?: []).collect { library ->
+        def meta = [
+            id        : "${capture_meta.id}_${library.modality}".toString(),
+            capture_id: capture_meta.id,
+            sample    : library.sample,
+            modality  : library.modality,
+            chemistry : library.chemistry,
+            single_end: true,
+        ]
+        [ meta, library.lanes.collect { lane -> fastqFile(lane.fastq_1) }, library.lanes.collect { lane -> fastqFile(lane.fastq_2) } ]
+    }
+}
+
+//
+// A FASTQ cell of --input as a file: nf-schema gives a path, a plain map gives text
+//
+def fastqFile(value) {
+    return value instanceof Path ? value : file(value.toString())
+}
+
+//
+// The MultiQC sample names of the FastQC reports of one library. FastQC is given the files of
+// all lanes in the order lane 1 read 1, lane 1 read 2, lane 2 read 1, ..., and names them
+// <id>_1, <id>_2, ...; each line renames one of them <id>_lane<k>_R<r> (tab-separated), lanes
+// counted in their order in --input
+//
+def fastqcSampleNames(library_id, lane_count) {
+    return (1..(2 * lane_count)).collect { index ->
+        "${library_id}_${index}\t${library_id}_lane${(index + 1).intdiv(2)}_R${2 - index % 2}".toString()
+    }
+}
+
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     FUNCTIONS: references and site assets
@@ -439,7 +481,7 @@ def normaliseMatrixRows(rows, pool_types) {
 */
 
 //
-// Reference keys that a params.genomes entry may define
+// Reference parameters whose value a params.genomes entry may supply
 //
 def referenceKeys() {
     return [
@@ -449,8 +491,18 @@ def referenceKeys() {
 }
 
 //
+// The field of a params.genomes entry that supplies a reference parameter. The STARsolo index is
+// the field starsolo_index: a site's star_index field is the bulk RNA-seq index, built on a GTF
+// without the biotype filter, and is never used here.
+//
+def genomeField(key) {
+    return key == 'star_index' ? 'starsolo_index' : key
+}
+
+//
 // Resolve the reference keys: an explicitly set (non-null) parameter wins; otherwise the value
-// under params.genomes[params.genome]; otherwise null. Pure function of the map it is given.
+// of its field in params.genomes[params.genome]; otherwise null. Pure function of the map it is
+// given.
 //
 def resolveReferences(pipeline_params) {
     def genomes = pipeline_params.genomes instanceof Map ? pipeline_params.genomes : [:]
@@ -458,11 +510,23 @@ def resolveReferences(pipeline_params) {
     def entry   = genome && genomes.get(genome) instanceof Map ? genomes.get(genome) : [:]
     return referenceKeys().collectEntries { key ->
         def value = textValue(pipeline_params.get(key))
-        if (value == null && !(entry.get(key) instanceof Map)) {
-            value = textValue(entry.get(key))
+        def field = genomeField(key)
+        if (value == null && !(entry.get(field) instanceof Map)) {
+            value = textValue(entry.get(field))
         }
         [ (key): value ]
     }
+}
+
+//
+// The reference inputs of the reference preparation: the resolved reference keys and the extra
+// records (--extra_fasta, --extra_gtf, --exogenous_features), each a trimmed text or null, and
+// skip_gtf_filter (a Boolean)
+//
+def referenceInputs(pipeline_params) {
+    return resolveReferences(pipeline_params) + [ 'extra_fasta', 'extra_gtf', 'exogenous_features' ].collectEntries { key ->
+        [ (key): textValue(pipeline_params.get(key)) ]
+    } + [ skip_gtf_filter: pipeline_params.skip_gtf_filter ? true : false ]
 }
 
 //
@@ -874,13 +938,30 @@ def startupProblems(pipeline_params, tables) {
             def key = index_keys[aligner]
             if (refs.get(key)) {
                 used_refs[key] = refs.get(key)
+                // A given STAR index needs the GTF: the gene table and the check of the index
+                // against the biotype filter are made from it
+                if (aligner == 'starsolo') {
+                    if (refs.gtf) {
+                        used_refs.gtf = refs.gtf
+                    } else {
+                        def index_source = textValue(pipeline_params.star_index) ? "--star_index" : "--genome ${idText(genome)}: starsolo_index"
+                        errors << "${index_source} '${pathText(refs.star_index)}' is given for STARsolo, so a GTF is needed: set --gtf (genome field gtf); the gene table and the check of the index against the biotype filter are made from it"
+                    }
+                }
             } else if (!builds) {
-                errors << "${names[aligner]} needs a reference: set --${key} (genome field ${key}), or --fasta and --gtf (genome fields fasta and gtf) so that one is built"
+                errors << "${names[aligner]} needs a reference: set --${key} (genome field ${genomeField(key)}), or --fasta and --gtf (genome fields fasta and gtf) so that one is built"
             }
         }
         if (builds) {
             used_refs.fasta = refs.fasta
             used_refs.gtf = refs.gtf
+        }
+        // Extra FASTA records are added to the genome, so every index is built from it
+        if (textValue(pipeline_params.extra_fasta) && !builds) {
+            errors << "--extra_fasta adds records to the genome, from which the aligner index is then built: set --fasta and --gtf (genome fields fasta and gtf)"
+        }
+        if (textValue(pipeline_params.extra_gtf) && !textValue(pipeline_params.extra_fasta)) {
+            errors << "--extra_gtf holds the GTF records of the --extra_fasta records: set --extra_fasta as well"
         }
         def on_cellranger = all_libraries.findAll { item -> item[0].aligner == 'cellranger' }
         if (on_cellranger.any { item -> item[1].chemistry == '10x_flex' }) {
@@ -1023,7 +1104,7 @@ def startupProblems(pipeline_params, tables) {
     // ---- Every local path that the chosen options use exists (one line per missing path)
     def used_paths = [:]
     used_refs.each { key, value ->
-        used_paths[value] = textValue(pipeline_params.get(key)) ? "--${key}".toString() : "--genome ${genome}: ${key}".toString()
+        used_paths[value] = textValue(pipeline_params.get(key)) ? "--${key}".toString() : "--genome ${genome}: ${genomeField(key)}".toString()
     }
     used_whitelists.each { value, source -> used_paths[value] = source }
     used_assets.each { value, source -> used_paths[value] = source }

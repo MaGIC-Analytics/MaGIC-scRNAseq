@@ -1,0 +1,53 @@
+{
+    "pbmc_tiny, uvGFP without --extra_gtf, Cell Ranger - no STAR index": {
+        "content": [
+            [
+                "genes.tsv:md5,4da5a85907a0fd26897e75084887bd4a"
+            ],
+            [
+                "exogenous_features.txt:md5,a28038a648216502c0e92d185b65c57f"
+            ]
+        ],
+        "timestamp": "2026-12-26T15:28:15.375289633",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "pbmc_tiny, gzipped, uvGFP with --extra_gtf, STARsolo": {
+        "content": [
+            [
+                "genes.tsv:md5,4da5a85907a0fd26897e75084887bd4a"
+            ],
+            [
+                "exogenous_features.txt:md5,a28038a648216502c0e92d185b65c57f"
+            ]
+        ],
+        "timestamp": "2026-12-26T15:28:10.88938315",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "pbmc_tiny, a given STAR index and extra records - stub: the index is built again": {
+        "content": [
+            [
+                "genes.tsv"
+            ],
+            [
+                "exogenous_features.txt"
+            ],
+            [
+                "genome.fa"
+            ],
+            [
+                "genome.gtf"
+            ]
+        ],
+        "timestamp": "2026-12-26T15:28:26.906474495",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}

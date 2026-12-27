@@ -1,0 +1,187 @@
+nextflow_process {
+
+    name "Test Process KRAKEN_SCREEN_TABLE"
+    script "../main.nf"
+    process "KRAKEN_SCREEN_TABLE"
+    config "./nextflow.config"
+
+    tag "modules"
+    tag "modules_local"
+    tag "kraken_screen_table"
+
+    // ---------------------------------------------------------------------------------------
+    // Fixtures (fixtures/README.md): Kraken2 and Bracken reports of a public positive control
+    // (sarscov2 test database) and hand-written subsample counts. PRJ001_KPOS_gex: one lane,
+    // Bracken ran; PRJ001_S02_gex: two lanes, nothing classified; PRJ001_E01_gex: no read, so no
+    // Kraken2 report. Inputs are built as Nextflow code text.
+    // ---------------------------------------------------------------------------------------
+    def KPOS = [ id: 'PRJ001_KPOS_gex', sample: 'PRJ001_KPOS', kraken2: 'PRJ001_KPOS.kraken2.report.txt', bracken: 'PRJ001_KPOS.tsv',
+                 subsample: 'PRJ001_KPOS_gex.subsample.json' ]
+    def S02 = [ id: 'PRJ001_S02_gex', sample: 'PRJ001_S02', kraken2: 'PRJ001_S02.kraken2.report.txt', bracken: null,
+                subsample: 'PRJ001_S02_gex.subsample.json' ]
+    def E01 = [ id: 'PRJ001_E01_gex', sample: 'PRJ001_E01', kraken2: null, bracken: null,
+                subsample: 'PRJ001_E01_gex.subsample.json' ]
+    def quoted = { v -> v == null ? 'null' : "'${v}'" }
+    def files = { Object dir, String sub, List names ->
+        '[ ' + names.findAll { n -> n != null }.collect { n -> "file('${dir}/fixtures/${sub}/${n}', checkIfExists: true)" }.join(', ') + ' ]'
+    }
+    def inputs = { Object dir, List samples, String rank ->
+        def list = '[ ' + samples.collect { s ->
+            "[ id: '${s.id}', sample: '${s.sample}', kraken2: ${quoted(s.kraken2)}, bracken: ${quoted(s.bracken)}, subsample: ${quoted(s.subsample)} ]"
+        }.join(', ') + ' ]'
+        [
+            "input[0] = [ [ id:'kraken_screen' ], ${list}, " +
+                files(dir, 'kraken2', samples.collect { s -> s.kraken2 }) + ', ' +
+                files(dir, 'bracken', samples.collect { s -> s.bracken }) + ', ' +
+                files(dir, 'subsample', samples.collect { s -> s.subsample }) + ' ]',
+            "input[1] = '${rank}'"
+        ].join('\n').toString()
+    }
+
+    def screening = { proc -> new groovy.json.JsonSlurper().parse(new File(proc.out.mqc[0][1].toString())) }
+    def library = { proc -> new groovy.json.JsonSlurper().parse(new File(proc.out.mqc[0][2].toString())) }
+    def fixture = { Object dir, String rel -> new File("${dir}/fixtures/${rel}") }
+    def reportRows = { File f -> f.readLines().collect { line -> line.split('\t', -1) as List } }
+    def near = { a, b -> Math.abs((a as double) - (b as double)) < 0.0001 }
+
+    test("Bracken library and a library without classified reads") {
+        when {
+            process { inputs(moduleTestDir, [KPOS, S02], 'S') }
+        }
+        then {
+            def t = screening(process)
+            def g = library(process)
+            def kpos = t.data.PRJ001_KPOS_gex
+            def s02 = t.data.PRJ001_S02_gex
+            def report = reportRows(fixture(moduleTestDir, 'kraken2/PRJ001_KPOS.kraken2.report.txt'))
+            def screened = report.findAll { r -> r[3] == 'U' || (r[3] == 'R' && r[4] == '1') }.sum(0L) { r -> r[1] as long }
+            def bracken = fixture(moduleTestDir, 'bracken/PRJ001_KPOS.tsv').readLines()[1].split('\t')
+            assertAll(
+                { assert process.success },
+                { assert t.id == 'kraken_screening' && t.plot_type == 'table' && t.pconfig.id == 'kraken_screening_table' },
+                { assert t.pconfig.col1_header == 'Library' },
+                { assert t.description.contains('subsample (--kraken_subsample_n, seeded with --seed) of its cDNA read') },
+                { assert t.data.keySet() == [ 'PRJ001_KPOS_gex', 'PRJ001_S02_gex' ] as Set },
+                // The canonical sample of each library
+                { assert kpos.sample == 'PRJ001_KPOS' && s02.sample == 'PRJ001_S02' },
+                // Reads screened: classified + unclassified of the Kraken2 report; both shares from it too
+                { assert kpos.reads_screened == screened && screened == 3706 },
+                { assert near(kpos.unclassified_pct, 100.0 * 3608 / 3706) && near(kpos.classified_pct, 100.0 * 98 / 3706) },
+                // Pool and library: the cDNA reads of all lanes, so % library = % screened
+                { assert kpos.lanes == 1 && kpos.screened_pool_reads == 100000 && kpos.library_reads == 100000 },
+                { assert kpos.top1_pct_library == kpos.top1_pct_screened },
+                // Top taxon from Bracken's new_est_reads
+                { assert kpos.counts_from == 'Bracken' && kpos.rank == 'S' },
+                { assert kpos.top1_name == bracken[0] && kpos.top1_reads == (bracken[5] as long) && !kpos.containsKey('top2_name') },
+                { assert near(kpos.top1_pct_screened, 100.0 * kpos.top1_reads / kpos.reads_screened) },
+                // Nothing classified: everything unclassified, no taxon, counts from Kraken2
+                { assert s02.reads_screened == 3978 && s02.unclassified_pct == 100.0 && s02.classified_pct == 0.0 },
+                { assert s02.counts_from == 'Kraken2' && !s02.containsKey('top1_name') },
+                // General Statistics: the top taxon as a share of the library, only where there is one
+                { assert g.plot_type == 'generalstats' && g.pconfig.collect { c -> c.keySet()[0] } == [ 'top_taxon_pct_library', 'top_taxon_name' ] },
+                { assert g.data == [ PRJ001_KPOS_gex: [ top_taxon_name: kpos.top1_name, top_taxon_pct_library: kpos.top1_pct_library ] ] },
+                { assert g.pconfig[0].top_taxon_pct_library.title == 'Top species, % library' },
+                { assert t.headers.library_reads.title == 'Library reads' },
+                { assert snapshot(process.out).match() }
+            )
+        }
+    }
+
+    test("two lanes - the pool is the reads of both lanes") {
+        when {
+            process { inputs(moduleTestDir, [S02], 'S') }
+        }
+        then {
+            def s02 = screening(process).data.PRJ001_S02_gex
+            assertAll(
+                { assert process.success },
+                { assert s02.lanes == 2 },
+                { assert s02.screened_pool_reads == 40000 + 35000 && s02.library_reads == s02.screened_pool_reads },
+                // The screened reads are the subsample, not the pool
+                { assert s02.reads_screened == 3978 }
+            )
+        }
+    }
+
+    test("a library without reads - 0 reads screened and no taxon") {
+        when {
+            process { inputs(moduleTestDir, [KPOS, E01], 'S') }
+        }
+        then {
+            def t = screening(process)
+            def e01 = t.data.PRJ001_E01_gex
+            assertAll(
+                { assert process.success },
+                { assert t.data.keySet() == [ 'PRJ001_E01_gex', 'PRJ001_KPOS_gex' ] as Set },
+                { assert e01 == [ sample: 'PRJ001_E01', lanes: 1, reads_screened: 0, screened_pool_reads: 0, library_reads: 0, counts_from: 'none', rank: 'S' ] },
+                { assert library(process).data.keySet() == [ 'PRJ001_KPOS_gex' ] as Set }
+            )
+        }
+    }
+
+    test("subsample counts whose pool is not the sum of the lanes fail") {
+        when {
+            process { inputs(moduleTestDir, [S02 + [ subsample: 'PRJ001_BAD_gex.subsample.json' ]], 'S') }
+        }
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains("pool_reads is not the sum of the lanes' reads") }
+            )
+        }
+    }
+
+    test("unknown option fails") {
+        when {
+            params { screen_args = '--after_bbsplit' }
+            process { inputs(moduleTestDir, [KPOS], 'S') }
+        }
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains('KRAKEN_SCREEN_TABLE input error: ext.args') }
+            )
+        }
+    }
+
+    test("rank G - Kraken2 clade counts when Bracken did not run") {
+        when {
+            process { inputs(moduleTestDir, [KPOS + [ bracken: null ]], 'G') }
+        }
+        then {
+            def t = screening(process)
+            def kpos = t.data.PRJ001_KPOS_gex
+            assertAll(
+                { assert process.success },
+                { assert kpos.counts_from == 'Kraken2' && kpos.rank == 'G' },
+                { assert kpos.top1_name == 'Betacoronavirus' && kpos.top1_reads == 98 },
+                { assert library(process).pconfig[0].top_taxon_pct_library.title == 'Top genus, % library' }
+            )
+        }
+    }
+
+    test("invalid rank fails") {
+        when {
+            process { inputs(moduleTestDir, [KPOS], 'X') }
+        }
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains('rank must be one of S, G, F, O, C, P, K, D, got X') }
+            )
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+        when {
+            process { inputs(moduleTestDir, [KPOS, S02], 'S') }
+        }
+        then {
+            assertAll(
+                { assert process.success },
+                { assert snapshot(process.out).match() }
+            )
+        }
+    }
+}

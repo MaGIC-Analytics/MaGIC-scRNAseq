@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "gtf_filter"
+description: |
+  Filter a GTF by gene and transcript biotype, before any index is built. A transcript
+  qualifies when the type of its gene and its own type are protein_coding,
+  protein_coding_LoF, lncRNA or one of the IG and TR gene and pseudogene types, and it is not
+  tagged readthrough_transcript or PAR. A gene is kept, with all its records, when at least
+  one of its transcripts qualifies; the readthrough and PAR transcripts of a kept gene are
+  removed with their records, and its gene record shrinks to the span of the records that
+  remain (every other line is copied byte for byte). The types are read from gene_type and
+  transcript_type (GENCODE), or gene_biotype and transcript_biotype (Ensembl); a GTF with
+  neither stops the task with a sentence that names --skip_gtf_filter. Comment lines are not copied. A local module of magic-scrnaseq; the rule is in
+  bin/sc_reference.py. Python standard library only.
+keywords:
+  - gtf
+  - biotype
+  - filter
+  - reference
+tools:
+  - "python":
+      description: "Python programming language (standard library only)"
+      homepage: "https://www.python.org/"
+      documentation: "https://docs.python.org/3/"
+      tool_dev_url: "https://github.com/python/cpython"
+      licence: ["PSF-2.0"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: Groovy Map naming the reference, e.g. `[ id:'genome' ]`; `meta.id` is the default prefix
+    - gtf:
+        type: file
+        description: GTF, may be gzipped
+        pattern: "*.{gtf,gtf.gz}"
+output:
+  gtf:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - "${prefix}.filtered.gtf":
+          type: file
+          description: The filtered GTF, records in input order
+          pattern: "*.filtered.gtf"
+  removed:
+    - - meta:
+          type: map
+          description: Groovy Map naming the reference
+      - "${prefix}.gtf_filter.tsv":
+          type: file
+          description: |
+            One row per gene type: gene_type, genes_in, genes_kept, genes_removed,
+            transcripts_in, transcripts_kept, transcripts_removed
+          pattern: "*.gtf_filter.tsv"
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version
+        pattern: "versions.yml"
+topics:
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version (runs upstream of MultiQC)
+        pattern: "versions.yml"
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

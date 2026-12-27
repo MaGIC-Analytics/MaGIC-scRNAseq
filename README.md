@@ -9,9 +9,10 @@ protein, cell hashing, T- and B-cell receptor V(D)J) and Parse Biosciences data,
 from matrices quantified elsewhere, to annotated, integrated cells and reports.
 
 > [!IMPORTANT]
-> **Under construction.** This version (0.1.0dev) checks its inputs and parameters and writes the
-> MultiQC report and `pipeline_info/`; no analysis step exists yet. Every run ends after the
-> start-up checks and MultiQC, and says so in its log. The parameters, the input tables and their
+> **Under construction.** This version (0.1.0dev) checks its inputs and parameters, prepares the
+> reference and runs the read QC (FastQC) and the contaminant screen (Kraken2, Bracken, Krona) of
+> a run from FASTQ files, and writes the MultiQC report and `pipeline_info/`; no analysis step
+> exists yet. Every run ends after these steps and MultiQC, and says so in its log. The parameters, the input tables and their
 > rules are complete and documented below and in [docs/usage.md](docs/usage.md).
 
 ## Three ways in

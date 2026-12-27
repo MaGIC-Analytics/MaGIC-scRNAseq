@@ -1,0 +1,2 @@
+c1	test	gene	1	100	.	+	.	gene_id "G1"; gene_name "A";
+c1	test	exon	1	100	.	+	.	gene_id "G1"; transcript_id "T1"; gene_name "A";

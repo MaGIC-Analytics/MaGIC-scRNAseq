@@ -1,0 +1,556 @@
+//
+// PREPARE_SC_REFERENCE on the reference of the real tiny fixture (gzipped mini genome and GTF,
+// transgene uvGFP) and on the placeholder genome. Snapshots hold the gene table and the
+// exogenous features, never an index.
+// Given STAR indices are real: each test that needs one builds it from the placeholder genome
+// (3,800 bases) before the run, with the image of the nf-core STAR module, offline, and packs
+// it as .tar.gz where the test needs an archive.
+// Input order: fasta, gtf, extra_fasta, extra_gtf, exogenous_features, star_index,
+// cellranger_index, skip_gtf_filter, aligners.
+//
+nextflow_workflow {
+
+    name "Test Subworkflow PREPARE_SC_REFERENCE"
+    script "../main.nf"
+    workflow "PREPARE_SC_REFERENCE"
+    config "./nextflow.config"
+
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "prepare_sc_reference"
+
+    // Files of the fixtures (MAGIC_TESTDATA_BASE, or the sibling checkout)
+    def testdata = { -> "${System.getenv('MAGIC_TESTDATA_BASE') ?: new File('../magic-testdata').canonicalPath}/scrnaseq".toString() }
+    def tinyRef = { String name -> "${testdata()}/pbmc_tiny/reference/${name}".toString() }
+    def placeholder = { String name -> "${testdata()}/pipeline/reference/${name}".toString() }
+    def quoted = { Object value -> value == null ? 'null' : "'${value}'" }
+    def inputs = { Map given ->
+        [ 'fasta', 'gtf', 'extra_fasta', 'extra_gtf', 'exogenous_features', 'star_index', 'cellranger_index' ]
+            .withIndex()
+            .collect { key, idx -> "input[${idx}] = ${quoted(given[key])}" }
+            .plus("input[7] = ${given.skip_gtf_filter ? 'true' : 'false'}")
+            .plus("input[8] = channel.value(${given.aligners.inspect()})")
+            .join('\n')
+    }
+    def ran = { wf -> wf.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort() }
+    def genesTable = { Object tsv ->
+        def lines = path(tsv.toString()).readLines()
+        def header = lines[0].split('\t') as List
+        lines.drop(1).collect { line -> [ header, line.split('\t', -1) as List ].transpose().collectEntries { kv -> [ (kv[0]): kv[1] ] } }
+    }
+    def saIndexNbases = { Object index_dir ->
+        new File(index_dir.toString(), 'genomeParameters.txt').readLines()
+            .find { line -> line.startsWith('genomeSAindexNbases') }
+            .tokenize('\t')[1] as int
+    }
+    // The placeholder GTF without its two mitochondrial genes (PHG0007, PHG0008), written to 'dir'
+    def placeholderGtfWithoutMt = { File dir ->
+        def target = new File(dir, 'placeholder_genes_without_mt.gtf')
+        dir.mkdirs()
+        target.text = new File(placeholder('placeholder_genes.gtf')).readLines()
+            .findAll { line -> !line.contains('"PHG0007"') && !line.contains('"PHG0008"') }
+            .join('\n') + '\n'
+        return target.path
+    }
+    // The text of a file that may be gzipped
+    def readText = { String file_path ->
+        file_path.endsWith('.gz') ? new java.util.zip.GZIPInputStream(new FileInputStream(file_path)).getText('UTF-8') : new File(file_path).text
+    }
+    // Run 'script' offline in the image of a module (nf-test runs from the repository root), with
+    // 'dir' and this repository's bin/ mounted
+    def inImage = { String module_main, File dir, String script ->
+        def image = (new File(module_main).text =~ /: '(community\.wave\.seqera\.io\/library\/[^']+)'/)[0][1]
+        def bin_dir = new File('bin').canonicalPath
+        def user = [ 'id', '-u' ].execute().text.trim() + ':' + [ 'id', '-g' ].execute().text.trim()
+        def proc = [
+            'docker', 'run', '--rm', '--network', 'none', '-u', user, '-v', "${dir.path}:${dir.path}",
+            '-v', "${bin_dir}:${bin_dir}:ro", '-w', dir.path, image, 'sh', '-c', script.replace('BIN', bin_dir)
+        ].execute()
+        proc.waitForProcessOutput(System.out, System.err)
+        assert proc.exitValue() == 0
+    }
+    // A real STAR index of the genome 'genome_path' with the GTF 'gtf_path' (either may be gzipped),
+    // built in 'dir' with the image of the nf-core STAR module; returns [ index folder, .tar.gz ]
+    def starIndexOf = { File dir, String genome_path, String gtf_path, int sa_index_nbases ->
+        dir.mkdirs()
+        new File(dir, 'genome.fa').text = readText(genome_path)
+        new File(dir, 'genes.gtf').text = readText(gtf_path)
+        inImage('modules/nf-core/star/genomegenerate/main.nf', dir,
+            "mkdir -p star && STAR --runMode genomeGenerate --genomeDir star --genomeFastaFiles genome.fa --sjdbGTFfile genes.gtf --genomeSAindexNbases ${sa_index_nbases} --runThreadN 1 --outFileNamePrefix star_ > /dev/null && tar -czf star.tar.gz star")
+        return [ new File(dir, 'star').path, new File(dir, 'star.tar.gz').path ]
+    }
+    // The placeholder genome (3,800 bases: --genomeSAindexNbases 4) with the GTF 'gtf_path'
+    def tinyStarIndex = { File dir, String gtf_path -> starIndexOf(dir, placeholder('placeholder_genome.fa'), gtf_path, 4) }
+    // The fixture's mini GTF through the biotype filter (this repository's code), written to 'dir'
+    def filteredMiniGtf = { File dir ->
+        dir.mkdirs()
+        new File(dir, 'genes_raw.gtf').text = readText(tinyRef('genes.gtf.gz'))
+        inImage('modules/local/gtf_filter/main.nf', dir, 'python3 -B BIN/sc_reference.py filter --gtf genes_raw.gtf --out genes_filtered.gtf --removed genes_filtered.tsv > /dev/null')
+        return new File(dir, 'genes_filtered.gtf').path
+    }
+    // The gene table of the build of the mini genome without extra records (the first test below
+    // makes it); a given index plus the raw GTF must give these bytes
+    def buildTableMd5 = '23aa1d9518c3fdd8870202b034ca7eed'
+    // A folder for what a test makes before its run, beside the test's output folder
+    def setupDir = { Object output_dir, String name -> new File(new File(output_dir.toString()).parentFile, "setup/${name}") }
+
+    test("pbmc_tiny, gzipped, uvGFP with --extra_gtf, STARsolo") {
+        when {
+            workflow {
+                inputs(
+                    fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
+                    extra_fasta: tinyRef('uvGFP.fa'), extra_gtf: tinyRef('uvGFP.gtf'),
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def genes = genesTable(workflow.out.genes[0])
+            def fasta_contigs = path(workflow.out.fasta[0].toString()).readLines().findAll { line -> line.startsWith('>') }
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
+                // 63 genes after the filter, and the transgene
+                { assert genes.size() == 64 },
+                { assert genes[-1] == [ gene_id_versioned: 'uvGFP', gene_id: 'uvGFP', gene_symbol: 'uvGFP', gene_type: 'protein_coding', chromosome: 'uvGFP', start: '1', end: '720', strand: '+', is_exogenous: 'true' ] },
+                { assert genes.count { g -> g.is_exogenous == 'true' } == 1 },
+                { assert genes.collect { g -> g.gene_id }.toSet().size() == genes.size() },
+                { assert path(workflow.out.exogenous_features[0].toString()).text == 'uvGFP\n' },
+                // The genome with the transgene, and the GTF with its records
+                { assert fasta_contigs.size() == 17 && fasta_contigs[-1] == '>uvGFP' },
+                { assert path(workflow.out.gtf[0].toString()).readLines().count { line -> line.startsWith('uvGFP\t') } == 3 },
+                // The index is built from that genome (657,599 bases): floor(log2(657599) / 2 - 1)
+                // is 8, where rounding would give 9
+                { assert workflow.out.star_index.size() == 1 && workflow.out.star_index[0][0] == [ id: 'genome' ] },
+                { assert saIndexNbases(workflow.out.star_index[0][1]) == 8 },
+                { assert new File(workflow.out.star_index[0][1].toString(), 'chrName.txt').readLines()[-1] == 'uvGFP' },
+                { assert new File(workflow.out.star_index[0][1].toString(), 'geneInfo.tab').readLines().drop(1).size() == 64 },
+                { assert workflow.out.cellranger_index.size() == 0 },
+                { assert snapshot(workflow.out.genes, workflow.out.exogenous_features).match() }
+            )
+        }
+    }
+
+    test("pbmc_tiny, uvGFP without --extra_gtf, Cell Ranger - no STAR index") {
+        when {
+            workflow {
+                inputs(
+                    fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
+                    extra_fasta: tinyRef('uvGFP.fa'),
+                    aligners: [ 'cellranger' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def genes = genesTable(workflow.out.genes[0])
+            assertAll(
+                // The Cell Ranger reference is to be built, so the genome is assembled
+                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'TRANSGENE_APPEND' ] },
+                // The generated records give the same gene table as the fixture's GTF of uvGFP
+                { assert genes.size() == 64 },
+                { assert genes[-1] == [ gene_id_versioned: 'uvGFP', gene_id: 'uvGFP', gene_symbol: 'uvGFP', gene_type: 'protein_coding', chromosome: 'uvGFP', start: '1', end: '720', strand: '+', is_exogenous: 'true' ] },
+                { assert workflow.out.star_index.size() == 0 },
+                { assert workflow.out.cellranger_index.size() == 0 },
+                { assert workflow.out.fasta.size() == 1 },
+                { assert snapshot(workflow.out.genes, workflow.out.exogenous_features).match() }
+            )
+        }
+    }
+
+    test("pbmc_tiny, uvGFP, --skip_gtf_filter - the GTF goes on unfiltered") {
+        when {
+            workflow {
+                inputs(
+                    fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
+                    extra_fasta: tinyRef('uvGFP.fa'), extra_gtf: tinyRef('uvGFP.gtf'),
+                    skip_gtf_filter: true,
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def genes = genesTable(workflow.out.genes[0])
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
+                // All 111 genes of the mini GTF, the readthrough gene and the pseudogenes included, and uvGFP
+                { assert genes.size() == 112 },
+                { assert genes.any { g -> g.gene_id == 'ENSG00000289809' } && genes.any { g -> g.gene_symbol == 'RPL32P29' } },
+                { assert new File(workflow.out.star_index[0][1].toString(), 'geneInfo.tab').readLines().drop(1).size() == 112 }
+            )
+        }
+    }
+
+    test("placeholder genome (3,800 bases), gene_biotype keys - small-genome argument 4") {
+        when {
+            workflow {
+                inputs(
+                    fasta: placeholder('placeholder_genome.fa'), gtf: placeholder('placeholder_genes.gtf'),
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def genes = genesTable(workflow.out.genes[0])
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
+                // floor(log2(3800) / 2 - 1) is 4, where rounding would give 5
+                { assert saIndexNbases(workflow.out.star_index[0][1]) == 4 },
+                // Ensembl-style gene_biotype: every placeholder gene is protein-coding and kept
+                { assert genes.size() == 8 && genes.every { g -> g.gene_type == 'protein_coding' } },
+                { assert genes.collect { g -> g.gene_symbol } == [ 'GENE1', 'GENE2', 'GENE3', 'GENE4', 'GENE5', 'GENE6', 'MT-GENE7', 'MT-GENE8' ] }
+            )
+        }
+    }
+
+    test("pbmc_tiny without extra records, STARsolo - the build whose gene table a given index must give") {
+        when {
+            workflow {
+                inputs(
+                    fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
+                { assert genesTable(workflow.out.genes[0]).size() == 63 },
+                { assert path(workflow.out.genes[0].toString()).md5 == buildTableMd5 }
+            )
+        }
+    }
+
+    test("pbmc_tiny, an index built from the filtered GTF and the raw GTF - the same gene table byte for byte") {
+        when {
+            def dir = setupDir(outputDir, 'mini_filtered')
+            def index = starIndexOf(dir, tinyRef('genome.fa.gz'), filteredMiniGtf(dir), 8)
+            workflow {
+                inputs(
+                    gtf: tinyRef('genes.gtf.gz'),
+                    star_index: index[0],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def log_text = new File("${metaDir}/nextflow.log").text
+            assertAll(
+                // The filter is applied in memory; no filtered GTF is written, nothing is built
+                { assert ran(workflow) == [ 'GENE_TABLE' ] },
+                { assert path(workflow.out.genes[0].toString()).md5 == buildTableMd5 },
+                // Nothing is left out, so no line about it
+                { assert !log_text.contains('left out of genes.tsv') && !log_text.contains('that the STAR index lacks') }
+            )
+        }
+    }
+
+    test("pbmc_tiny, an index without the mitochondrial genes - the table is a strict subset, cut with one info line") {
+        when {
+            def dir = setupDir(outputDir, 'mini_without_chrM')
+            def gtf_without_chrm = new File(dir, 'genes_without_chrM.gtf')
+            def filtered = filteredMiniGtf(dir)
+            gtf_without_chrm.text = new File(filtered).readLines().findAll { line -> !line.startsWith('chrM\t') }.join('\n') + '\n'
+            def index = starIndexOf(dir, tinyRef('genome.fa.gz'), gtf_without_chrm.path, 8)
+            workflow {
+                inputs(
+                    gtf: tinyRef('genes.gtf.gz'),
+                    star_index: index[0],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def genes = genesTable(workflow.out.genes[0])
+            def line = new File("${metaDir}/nextflow.log").readLines().find { l -> l.contains('left out of genes.tsv') }
+            assertAll(
+                { assert genes.size() == 50 && !genes.any { g -> g.chromosome == 'chrM' } },
+                { assert line != null && line.contains(' INFO ') && line.endsWith('13 gene(s) of the GTF that the STAR index does not hold are left out of genes.tsv') }
+            )
+        }
+    }
+
+    test("pbmc_tiny, an index built from the unfiltered GTF - the run stops") {
+        when {
+            def dir = setupDir(outputDir, 'mini_unfiltered')
+            def index = starIndexOf(dir, tinyRef('genome.fa.gz'), tinyRef('genes.gtf.gz'), 8)
+            workflow {
+                inputs(
+                    gtf: tinyRef('genes.gtf.gz'),
+                    star_index: index[0],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr + [ new File("${metaDir}/nextflow.log").text ]).join('\n')
+                .contains('the STAR index contains 48 gene(s) of unfiltered biotypes (')
+            assert (workflow.stdout + workflow.stderr + [ new File("${metaDir}/nextflow.log").text ]).join('\n')
+                .contains('): pass a STARsolo index built from the filtered GTF, or set --skip_gtf_filter to use this one')
+        }
+    }
+
+    test("pbmc_tiny, an index built from the unfiltered GTF, --skip_gtf_filter - the table is the GTF as given") {
+        when {
+            def dir = setupDir(outputDir, 'mini_unfiltered_skip')
+            def index = starIndexOf(dir, tinyRef('genome.fa.gz'), tinyRef('genes.gtf.gz'), 8)
+            workflow {
+                inputs(
+                    gtf: tinyRef('genes.gtf.gz'),
+                    star_index: index[0],
+                    skip_gtf_filter: true,
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE' ] },
+                { assert genesTable(workflow.out.genes[0]).size() == 111 },
+                { assert !new File("${metaDir}/nextflow.log").text.contains('left out of genes.tsv') }
+            )
+        }
+    }
+
+    test("a given STAR index folder and the GTF it was built from - nothing is filtered or built, nothing left out") {
+        when {
+            def index = tinyStarIndex(setupDir(outputDir, 'star_full'), placeholder('placeholder_genes.gtf'))
+            workflow {
+                inputs(
+                    fasta: placeholder('placeholder_genome.fa'), gtf: placeholder('placeholder_genes.gtf'),
+                    star_index: index[0],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def genes = genesTable(workflow.out.genes[0])
+            def log_text = new File("${metaDir}/nextflow.log").text
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE' ] },
+                { assert workflow.out.star_index[0][1].toString().endsWith('/setup/star_full/star') },
+                { assert workflow.out.fasta.size() == 0 },
+                { assert genes.size() == 8 },
+                { assert !log_text.contains('left out of genes.tsv') && !log_text.contains('that the STAR index lacks') }
+            )
+        }
+    }
+
+    test("a given STAR index as .tar.gz - unpacked and used") {
+        when {
+            def index = tinyStarIndex(setupDir(outputDir, 'star_archive'), placeholder('placeholder_genes.gtf'))
+            workflow {
+                inputs(
+                    fasta: placeholder('placeholder_genome.fa'), gtf: placeholder('placeholder_genes.gtf'),
+                    star_index: index[1],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def index_dir = new File(workflow.out.star_index[0][1].toString())
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE', 'UNTAR_STAR_INDEX' ] },
+                { assert [ 'SA', 'SAindex', 'Genome', 'geneInfo.tab' ].every { name -> new File(index_dir, name).isFile() } },
+                { assert saIndexNbases(index_dir) == 4 },
+                { assert genesTable(workflow.out.genes[0]).size() == 8 }
+            )
+        }
+    }
+
+    test("a given STAR index without two genes of the GTF - the table is cut, with one info line") {
+        when {
+            def dir = setupDir(outputDir, 'star_without_mt')
+            def index = tinyStarIndex(dir, placeholderGtfWithoutMt(dir))
+            workflow {
+                inputs(
+                    gtf: placeholder('placeholder_genes.gtf'),
+                    star_index: index[0],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def lines = new File("${metaDir}/nextflow.log").readLines()
+            def line = lines.find { l -> l.contains('left out of genes.tsv') }
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE' ] },
+                { assert genesTable(workflow.out.genes[0]).collect { g -> g.gene_id } == [ 'PHG0001', 'PHG0002', 'PHG0003', 'PHG0004', 'PHG0005', 'PHG0006' ] },
+                // An information line, not a warning
+                { assert line != null && line.contains(' INFO ') && line.endsWith('2 gene(s) of the GTF that the STAR index does not hold are left out of genes.tsv') },
+                { assert !lines.any { l -> l.contains(' WARN ') && l.contains('STAR index') } }
+            )
+        }
+    }
+
+    test("a given STAR index with two genes the GTF lacks - the run stops") {
+        when {
+            def dir = setupDir(outputDir, 'star_more_genes')
+            def index = tinyStarIndex(dir, placeholder('placeholder_genes.gtf'))
+            def gtf_path = placeholderGtfWithoutMt(dir)
+            workflow {
+                inputs(
+                    gtf: gtf_path,
+                    star_index: index[0],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr + [ new File("${metaDir}/nextflow.log").text ]).join('\n')
+                .contains('the STAR index holds 2 gene(s) that the gene table lacks (PHG0007, PHG0008): give the GTF the index was built from, or build the index from this GTF')
+        }
+    }
+
+    test("a given Cell Ranger reference - the table comes from its own GTF, --gtf is not read") {
+        when {
+            workflow {
+                inputs(
+                    fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
+                    exogenous_features: "${moduleTestDir}/fixtures/exogenous_listed.txt",
+                    cellranger_index: "${moduleTestDir}/fixtures/cellranger_reference",
+                    aligners: [ 'cellranger' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def genes = genesTable(workflow.out.genes[0])
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE' ] },
+                // The eight placeholder genes of the reference's genes/genes.gtf.gz, not the 111 of --gtf
+                { assert genes.size() == 8 && genes[0].gene_id == 'PHG0001' },
+                { assert genes.findAll { g -> g.is_exogenous == 'true' }.collect { g -> g.gene_id } == [ 'PHG0008' ] },
+                { assert path(workflow.out.exogenous_features[0].toString()).text == 'PHG0008\n' },
+                { assert workflow.out.cellranger_index[0].toString().endsWith('/fixtures/cellranger_reference') },
+                { assert workflow.out.gtf[0].toString().endsWith('/genes/genes.gtf.gz') }
+            )
+        }
+    }
+
+    test("a given Cell Ranger reference and a given STAR index - one table, the index compared with it") {
+        when {
+            def index = tinyStarIndex(setupDir(outputDir, 'star_both'), placeholder('placeholder_genes.gtf'))
+            workflow {
+                inputs(
+                    gtf: tinyRef('genes.gtf.gz'),
+                    star_index: index[0],
+                    cellranger_index: "${moduleTestDir}/fixtures/cellranger_reference",
+                    aligners: [ 'cellranger', 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE' ] },
+                { assert genesTable(workflow.out.genes[0]).size() == 8 },
+                { assert workflow.out.star_index.size() == 1 && workflow.out.cellranger_index.size() == 1 },
+                { assert !new File("${metaDir}/nextflow.log").text.contains('that the STAR index lacks') }
+            )
+        }
+    }
+
+    test("a given Cell Ranger reference and a STAR index without two of its genes - the table stays whole, with a warning") {
+        when {
+            def dir = setupDir(outputDir, 'star_both_without_mt')
+            def index = tinyStarIndex(dir, placeholderGtfWithoutMt(dir))
+            workflow {
+                inputs(
+                    gtf: tinyRef('genes.gtf.gz'),
+                    star_index: index[0],
+                    cellranger_index: "${moduleTestDir}/fixtures/cellranger_reference",
+                    aligners: [ 'cellranger', 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def line = new File("${metaDir}/nextflow.log").readLines().find { l -> l.contains('that the STAR index lacks') }
+            assertAll(
+                // Cell Ranger counts all eight genes, so the table is not cut
+                { assert genesTable(workflow.out.genes[0]).size() == 8 },
+                { assert line != null && line.contains(' WARN ') && line.endsWith('the gene table holds 2 gene(s) that the STAR index lacks; they are in genes.tsv but STARsolo does not count them') }
+            )
+        }
+    }
+
+    test("a Cell Ranger reference folder without genes/genes.gtf - the gene-table task stops") {
+        when {
+            workflow {
+                inputs(
+                    cellranger_index: "${moduleTestDir}",
+                    aligners: [ 'cellranger' ]
+                )
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr + [ new File("${metaDir}/nextflow.log").text ]).join('\n')
+                .contains("the Cell Ranger reference 'tests' has no genes/genes.gtf.gz or genes/genes.gtf, from which the gene table is built")
+        }
+    }
+
+    test("a given STAR index and no GTF - no table: genes and exogenous_features hold []") {
+        when {
+            def index = tinyStarIndex(setupDir(outputDir, 'star_no_gtf'), placeholder('placeholder_genes.gtf'))
+            workflow {
+                inputs(
+                    star_index: index[0],
+                    aligners: [ 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            assertAll(
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert workflow.out.genes == [ [] ] },
+                { assert workflow.out.exogenous_features == [ [] ] },
+                { assert workflow.out.star_index.size() == 1 }
+            )
+        }
+    }
+
+    test("pbmc_tiny, a given STAR index and extra records - stub: the index is built again") {
+        options "-stub"
+        when {
+            workflow {
+                inputs(
+                    fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
+                    extra_fasta: tinyRef('uvGFP.fa'), extra_gtf: tinyRef('uvGFP.gtf'),
+                    star_index: "${moduleTestDir}", cellranger_index: "${moduleTestDir}",
+                    aligners: [ 'cellranger', 'starsolo' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            def log_text = new File("${metaDir}/nextflow.log").text
+            assertAll(
+                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
+                { assert workflow.out.star_index[0][1].toString() != "${moduleTestDir}".toString() },
+                { assert workflow.out.cellranger_index.size() == 0 },
+                { assert log_text.contains('--extra_fasta is given, so the STAR index is built again from --fasta, --gtf and the extra records') },
+                { assert log_text.contains('--extra_fasta is given, so the Cell Ranger reference is built again from --fasta, --gtf and the extra records') },
+                { assert snapshot(
+                    workflow.out.genes.collect { item -> file(item.toString()).name },
+                    workflow.out.exogenous_features.collect { item -> file(item.toString()).name },
+                    workflow.out.fasta.collect { item -> file(item.toString()).name },
+                    workflow.out.gtf.collect { item -> file(item.toString()).name }
+                ).match() }
+            )
+        }
+    }
+}

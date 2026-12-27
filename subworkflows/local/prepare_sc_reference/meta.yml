@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "prepare_sc_reference"
+description: |
+  Prepare the reference of a run from FASTQ files. When an aligner of the run has no index, or
+  extra FASTA records (transgenes, reporters) are given, the genome is assembled: the host GTF is
+  filtered by biotype unless skip_gtf_filter (genes with at least one protein-coding, lncRNA or
+  IG/TR transcript that is not a readthrough or PAR transcript; such transcripts of kept genes
+  are removed as well and the gene record shrinks to what remains), and the extra records are
+  appended after the filter, with their records from the extra GTF or one generated gene,
+  transcript and exon record each, and are never filtered. The final GTF gives the gene table
+  (genes.tsv), the exogenous features (exogenous_features.txt: the added genes and the listed
+  ones, without version) and, for STARsolo, the STAR index. A given index (directory or .tar.gz)
+  is used as it is unless extra records are given; then it is built again and the log says so.
+  When every aligner uses a given index nothing is filtered or built: the gene table comes from
+  the given Cell Ranger reference's genes/genes.gtf(.gz) (found by the gene-table task), or else
+  from the GTF. A given STAR index is compared with the gene table by its geneInfo.tab; genes of
+  the index that the GTF lacks stop the run. When the table serves the STAR index alone, the GTF
+  is read through the biotype filter in memory (unless skip_gtf_filter; an index holding genes
+  the filter removes stops the run) and the table is cut to the index's genes, with one
+  information line giving the count left out. When the table also serves Cell Ranger it is not
+  cut, and genes the index lacks give a warning. Information lines go to log.info, warnings to
+  log.warn. The subworkflow sets the comparison as meta keys of the gene-table task
+  (star_comparison, filter_in_memory), which its ext.args in conf/modules.config reads. A given Cell
+  Ranger reference is passed on; the subworkflow does not build one yet.
+keywords:
+  - reference
+  - genome
+  - gtf
+  - transgene
+  - star
+  - single-cell
+components:
+  # the local modules modules/local/gtf_filter/, transgene_append/ and gene_table/, under the
+  # names nf-core lint derives from their process names
+  - gtf/filter
+  - transgene/append
+  - gene/table
+  - star/genomegenerate
+  - untar
+input:
+  - fasta:
+      type: string
+      description: Genome FASTA, may be gzipped; null when only given indices are used
+  - gtf:
+      type: string
+      description: GTF matching the genome, may be gzipped; without it no gene table is written
+  - extra_fasta:
+      type: string
+      description: Extra FASTA records (transgenes, reporters), may be gzipped, or null
+  - extra_gtf:
+      type: string
+      description: GTF records of the extra FASTA records, or null to generate one gene per record
+  - exogenous_features:
+      type: string
+      description: Further exogenous feature IDs, one per line, or null
+  - star_index:
+      type: string
+      description: STAR index directory or .tar.gz, or null to build it
+  - cellranger_index:
+      type: string
+      description: Cell Ranger reference directory or .tar.gz, or null
+  - skip_gtf_filter:
+      type: boolean
+      description: Use the GTF unfiltered
+  - aligners:
+      type: list
+      description: Value channel, the aligners of the run's captures (starsolo, cellranger, splitpipe)
+output:
+  - fasta:
+      description: Value channel, the genome FASTA with the extra records (uncompressed); empty when nothing is built and no extra record is given
+  - gtf:
+      description: Value channel, the GTF of the gene table (the final GTF of a build, the given Cell Ranger reference's GTF or the GTF as given); empty without one
+  - genes:
+      description: |
+        Value channel, genes.tsv: one row per gene of the final GTF with gene_id_versioned,
+        gene_id (without version, unique), gene_symbol (gene_name, else gene_id), gene_type,
+        chromosome, start, end, strand and is_exogenous (true or false); [] when there is no table
+  - exogenous_features:
+      description: Value channel, exogenous_features.txt (one gene ID without version per line), the given list when there is no table, or []
+  - star_index:
+      description: Value channel, [ meta, STAR index directory ]; empty when no capture uses STARsolo
+  - cellranger_index:
+      description: Value channel, the given Cell Ranger reference directory; empty otherwise
+authors:
+  - "Molecular and Genomics Informatics Core (MaGIC)"
+maintainers:
+  - "Molecular and Genomics Informatics Core (MaGIC)"

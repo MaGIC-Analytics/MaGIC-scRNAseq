@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "contaminant_screen"
+description: |
+  Kraken2 and Bracken contaminant screening, one screen per gene-expression library (gex and
+  parse_wt; csp, hto, vdj_t and vdj_b libraries are not screened), on a fixed-seed subsample of
+  its cDNA read: read 1 of a parse_* library, read 2 of every other (10x) one. POOLED_SUBSAMPLE
+  draws one subsample over all lanes of the library together, without a pooled copy; an empty
+  library gives an empty subsample and a library with fewer reads all its reads. A library whose
+  subsample holds no record never reaches Kraken2; a Kraken2 report goes to Bracken only if a
+  taxon at exactly the requested rank has at least 10 reads (Bracken's default threshold). Each
+  skipped library gets a log warning. Both guards pass every library in stub runs. MultiQC gets
+  one file per screened library: the Bracken kraken-style report when Bracken ran, otherwise the
+  Kraken2 report. KRAKEN_SCREEN_TABLE (one task for all subsampled libraries, an empty one with
+  0 reads screened) expresses the screen as shares of the library (its sample, lanes, reads
+  screened, % classified and % unclassified from the Kraken2 report, screened pool, library
+  reads, top taxa as % of the screened reads and % of the library) in two MultiQC custom-content
+  files. Every screened library's Kraken2 report is converted with krakentools/kreport2krona and
+  rendered with krona/ktimporttext, once per library (<id>.krona.html) and once for all screened
+  libraries together (kraken2_krona.html, datasets sorted by library ID); a report without
+  classified reads gives a plot with only "Unclassified".
+keywords:
+  - kraken2
+  - bracken
+  - contamination
+components:
+  # the local module modules/local/pooled_subsample/ (POOLED_SUBSAMPLE), under the name nf-core
+  # lint derives from the process name
+  - pooled/subsample
+  - kraken2/kraken2
+  - bracken/bracken
+  # the local module modules/local/kraken_screen_table/ (KRAKEN_SCREEN_TABLE), under the name
+  # nf-core lint derives from the process name
+  - kraken/screen/table
+  - krakentools/kreport2krona
+  - krona/ktimporttext
+input:
+  - ch_libraries:
+      description: |
+        Channel [ library_meta, [ fastq_1, ... ], [ fastq_2, ... ] ], one item per library with
+        its lanes in order; library_meta holds id, sample (canonical), modality, chemistry and
+        single_end (true)
+  - ch_kraken_db:
+      description: Value channel, [ [:], Kraken2 database directory with the Bracken kmer distributions ]
+  - bracken_level:
+      description: String, Bracken rank code (e.g. 'S')
+output:
+  - subsample:
+      description: Channel [ meta, <id>.kraken_subsample.fastq.gz ], the subsample of every screened library
+  - subsample_counts:
+      description: Channel [ meta, <id>.kraken_subsample.subsample.json ], the lanes, pool and subsample counts of every screened library
+  - kraken_report:
+      description: Channel [ meta, <id>.kraken2.report.txt ]
+  - bracken_report:
+      description: Channel [ meta, <id>.tsv ]
+  - multiqc_files:
+      description: Channel of bare paths, one Kraken-type report per screened library
+  - screen_mqc:
+      description: Channel of bare paths, the screening table (<prefix>_screening_mqc.json) and the General Statistics file (<prefix>_library_mqc.json) of KRAKEN_SCREEN_TABLE; empty when no library was screened
+  - krona_html:
+      description: Channel [ meta, html ], one <id>.krona.html per screened library and kraken2_krona.html (meta [ id:'kraken2_krona' ]) for all of them; empty when no library was screened
+authors:
+  - "Molecular and Genomics Informatics Core (MaGIC)"
+maintainers:
+  - "Molecular and Genomics Informatics Core (MaGIC)"

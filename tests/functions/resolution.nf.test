@@ -121,7 +121,7 @@ nextflow_function {
             function {
                 """
                 input[0] = [ genome: 'PRJ042_GENOME', fasta: '/ref/mine.fa', star_index: null,
-                             genomes: [ PRJ042_GENOME: [ fasta: '/ref/entry.fa', gtf: '/ref/entry.gtf', star_index: '/ref/star', cellranger_index: null, species: 'mouse' ] ] ]
+                             genomes: [ PRJ042_GENOME: [ fasta: '/ref/entry.fa', gtf: '/ref/entry.gtf', starsolo_index: '/ref/starsolo', cellranger_index: null, species: 'mouse' ] ] ]
                 """
             }
         }
@@ -129,8 +129,56 @@ nextflow_function {
             assert function.success
             assert function.result == [
                 fasta: '/ref/mine.fa', gtf: '/ref/entry.gtf', cellranger_index: null, cellranger_vdj_index: null,
-                star_index: '/ref/star', splitpipe_index: null, flex_probe_set: null, kraken_db: null,
+                star_index: '/ref/starsolo', splitpipe_index: null, flex_probe_set: null, kraken_db: null,
             ]
+        }
+    }
+
+    test("references - the STARsolo index comes from starsolo_index, never from the entry's star_index") {
+        function "resolveReferences"
+        when {
+            function {
+                """
+                input[0] = [ genome: 'PRJ042_GENOME', star_index: null,
+                             genomes: [ PRJ042_GENOME: [ fasta: '/ref/entry.fa', gtf: '/ref/entry.gtf', star_index: '/ref/bulk_star', starsolo_index: '/ref/starsolo' ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.star_index == '/ref/starsolo'
+        }
+    }
+
+    test("references - an entry with star_index only gives no STARsolo index") {
+        function "resolveReferences"
+        when {
+            function {
+                """
+                input[0] = [ genome: 'PRJ042_GENOME', star_index: null,
+                             genomes: [ PRJ042_GENOME: [ fasta: '/ref/entry.fa', gtf: '/ref/entry.gtf', star_index: '/ref/bulk_star' ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.star_index == null
+        }
+    }
+
+    test("references - --star_index wins over the entry's starsolo_index") {
+        function "resolveReferences"
+        when {
+            function {
+                """
+                input[0] = [ genome: 'PRJ042_GENOME', star_index: '/ref/mine_star',
+                             genomes: [ PRJ042_GENOME: [ starsolo_index: '/ref/starsolo' ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.star_index == '/ref/mine_star'
         }
     }
 

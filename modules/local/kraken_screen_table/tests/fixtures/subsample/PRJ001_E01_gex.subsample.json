@@ -1,0 +1,12 @@
+{
+  "lanes": [
+    {
+      "file": "PRJ001_E01_S3_L001_R2_001.fastq.gz",
+      "reads": 0
+    }
+  ],
+  "pool_reads": 0,
+  "requested_reads": 3706,
+  "subsampled_reads": 0,
+  "seed": 42
+}

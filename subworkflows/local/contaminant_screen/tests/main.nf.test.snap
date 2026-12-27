@@ -1,0 +1,78 @@
+{
+    "two-lane gex library and a csp library - one subsample of read 2 over both lanes, csp not screened": {
+        "content": [
+            [
+                [
+                    {
+                        "id": "PRJ043_S01_gex",
+                        "capture_id": "PRJ043_S01",
+                        "sample": "PRJ043_S01",
+                        "modality": "gex",
+                        "chemistry": "10x_3p_v3",
+                        "single_end": true
+                    },
+                    "PRJ043_S01_gex.kraken_subsample.fastq.gz:md5,10f2a16e43be45e1781d4afce7e88f14"
+                ]
+            ],
+            [
+                [
+                    {
+                        "id": "PRJ043_S01_gex",
+                        "capture_id": "PRJ043_S01",
+                        "sample": "PRJ043_S01",
+                        "modality": "gex",
+                        "chemistry": "10x_3p_v3",
+                        "single_end": true
+                    },
+                    "PRJ043_S01_gex.kraken_subsample.subsample.json:md5,f23f779b19dbc7ea6e20f11995072229"
+                ]
+            ],
+            [
+                "PRJ043_S01_gex.kraken2.report.txt"
+            ]
+        ],
+        "timestamp": "2026-12-26T22:14:32.799438681",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "two libraries - stub": {
+        "content": [
+            [
+                "PRJ043_S01_gex.kraken2.report.txt",
+                "PRJ043_S02_gex.kraken2.report.txt"
+            ],
+            [
+                "PRJ043_S01_gex.tsv",
+                "PRJ043_S02_gex.tsv"
+            ],
+            [
+                "PRJ043_S01_gex.kraken2.report_bracken.txt",
+                "PRJ043_S02_gex.kraken2.report_bracken.txt"
+            ]
+        ],
+        "timestamp": "2026-12-26T22:14:54.741529471",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "Bracken runs on a positive control - a gex library of two lanes and a Parse library screened on read 1": {
+        "content": [
+            [
+                "PRJ042_K01_gex.tsv:md5,b037d89dc89f3cfd4180ab8f345557d3",
+                "PRJ042_P01_parse_wt.tsv:md5,4a21ae14ff8a0311d55f139af5247838"
+            ],
+            [
+                "PRJ042_K01_gex.kraken2.report_bracken.txt",
+                "PRJ042_P01_parse_wt.kraken2.report_bracken.txt"
+            ]
+        ],
+        "timestamp": "2026-12-26T22:14:38.734786406",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}

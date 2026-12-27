@@ -17,9 +17,34 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
   captures) and the start-up checks, reported in one message before any task.
 - The workflow skeleton with the three entry modes, `DEMUX_OR_MERGE_SAMPLES` as a placeholder,
   and MultiQC; a test profile on placeholder inputs; CI with lint and nf-test in four shards.
+- Reference preparation for runs from FASTQ files (`PREPARE_SC_REFERENCE`): the GTF filtered
+  by biotype (gene records of kept genes shrunk to what remains), `--extra_fasta` records
+  appended after the filter with their records from `--extra_gtf` or generated ones, the gene
+  table `genes.tsv`, `exogenous_features.txt` and the STAR index; `--save_reference` publishes
+  them to `reference/`. With given indices nothing is filtered or built: the gene table comes
+  from the Cell Ranger reference's GTF, or from `--gtf` read through the biotype filter in
+  memory and cut to the genes of a given STAR index; an index of unfiltered biotypes stops the
+  run. A given STAR index needs a GTF at start-up. `--skip_gtf_filter` uses the GTF unfiltered. A `--genome` entry gives the STARsolo
+  index in its field `starsolo_index`. The test profile uses the mini genome, GTF and transgene
+  of the real tiny fixture.
+- Read QC for runs from FASTQ files: FastQC on every library, one task per library on all its
+  lane files and both reads, untrimmed; MultiQC names the reports `<library>_lane<k>_R<r>`
+  (`<library>` is `<capture_id>_<modality>`) and folds the two reads of a lane into one row.
+- Contaminant screen (`CONTAMINANT_SCREEN`, from magic-rnaseq): Kraken2, Bracken and Krona on
+  one seeded subsample of the cDNA read of each gene-expression library (read 2 of 10x, read 1
+  of Parse), drawn from all lanes together without a pooled copy (`POOLED_SUBSAMPLE`); `csp`,
+  `hto` and V(D)J libraries are not screened; an empty library is listed with 0 reads screened.
+  `KRAKEN_SCREEN_TABLE` gives per library its sample, lanes, reads screened, % classified and the
+  top taxa as shares of the screened reads, in MultiQC. Krona plots in `krona/`; FastQC, Kraken2
+  and Bracken files in `fastqc/`, `kraken2/` and `bracken/` with `--save_qc_files`. The test
+  profile screens with the sarscov2 Kraken2 + Bracken test database of nf-core/test-datasets.
 
 ### `Fixed`
 
 ### `Dependencies`
+
+- nf-core modules `star/genomegenerate` (STAR 2.7.11b) and `untar`.
+- nf-core modules `fastqc` (FastQC 0.13.0), `kraken2/kraken2` (Kraken2 2.17.2), `bracken/bracken` (Bracken 3.1),
+  `krakentools/kreport2krona` (KrakenTools 1.2.1) and `krona/ktimporttext` (Krona 2.8.1).
 
 ### `Deprecated`

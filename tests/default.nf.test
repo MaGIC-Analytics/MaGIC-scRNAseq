@@ -1,7 +1,9 @@
-// The test profile as it is, without stub: the placeholder inputs pass every start-up check and the
-// run ends after MultiQC, which it says in its log. Assertions are on specific paths and values;
-// nothing snapshots the output tree. The table is a copy with resolved paths
-// (tests/lib/FixtureTables.groovy), because its paths are relative to the fixture folder.
+// The test profile as it is, without stub: the placeholder inputs pass every start-up check, the
+// reference is prepared, the reads go through FastQC and the contaminant screen (the sarscov2 test
+// database of the profile), and the run ends after MultiQC, which it says in its log. Assertions
+// are on specific paths and values; nothing snapshots the output tree. The table is a copy with
+// resolved paths (tests/lib/FixtureTables.groovy), because its paths are relative to the fixture
+// folder.
 nextflow_pipeline {
 
     name "Test pipeline"
@@ -24,13 +26,14 @@ nextflow_pipeline {
             assert workflow.success
             assertAll(
                 // log lines are in the run's own log, not in workflow.stdout
-                { assert new File("${metaDir}/nextflow.log").text.contains('no analysis step exists in this version yet, so the run ends after the start-up checks and MultiQC') },
-                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                { assert new File("${metaDir}/nextflow.log").text.contains('no analysis step exists in this version yet, so the run ends after the start-up checks, the reference preparation, read QC and contaminant screen of a run from FASTQ files, and MultiQC') },
+                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
                 { assert report.isFile() && report.text.contains('MaGIC scRNA-seq QC report') },
                 { assert new File(outdir, 'multiqc/multiqc_data/multiqc_data.json').isFile() },
-                // pipeline_info/software_versions.yml: the pipeline and Nextflow versions (no
-                // process before MultiQC emits a versions.yml yet)
-                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('magic/scrnaseq: v0.1.0dev') }
+                // pipeline_info/software_versions.yml: the pipeline and Nextflow versions, and those
+                // of the reference preparation
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('magic/scrnaseq: v0.1.0dev') },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('star: 2.7.11b') }
             )
         }
     }

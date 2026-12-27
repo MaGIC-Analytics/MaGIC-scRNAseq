@@ -1,0 +1,4 @@
+chrX	test	gene	100	500	.	+	.	gene_id "ENSG00000182378.14"; gene_type "protein_coding"; gene_name "PLCXD1";
+chrX	test	exon	100	500	.	+	.	gene_id "ENSG00000182378.14"; transcript_id "ENST00000381657.7"; gene_type "protein_coding"; gene_name "PLCXD1";
+chrY	test	gene	100	500	.	+	.	gene_id "ENSG00000182378.14_PAR_Y"; gene_type "protein_coding"; gene_name "PLCXD1";
+chrY	test	exon	100	500	.	+	.	gene_id "ENSG00000182378.14_PAR_Y"; transcript_id "ENST00000381657.7_PAR_Y"; gene_type "protein_coding"; gene_name "PLCXD1";

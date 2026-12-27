@@ -1,0 +1,115 @@
+{
+    "stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "PRJ043_S01_gex"
+                        },
+                        "PRJ043_S01_gex.fastq.gz:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "1": [
+                    [
+                        {
+                            "id": "PRJ043_S01_gex"
+                        },
+                        "PRJ043_S01_gex.subsample.json:md5,8a80554c91d9fca8acb82f023de02f11"
+                    ]
+                ],
+                "2": [
+                    "versions.yml:md5,f15074b763554c68f016f14fb50610c6"
+                ],
+                "counts": [
+                    [
+                        {
+                            "id": "PRJ043_S01_gex"
+                        },
+                        "PRJ043_S01_gex.subsample.json:md5,8a80554c91d9fca8acb82f023de02f11"
+                    ]
+                ],
+                "fastq": [
+                    [
+                        {
+                            "id": "PRJ043_S01_gex"
+                        },
+                        "PRJ043_S01_gex.fastq.gz:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "versions": [
+                    "versions.yml:md5,f15074b763554c68f016f14fb50610c6"
+                ]
+            }
+        ],
+        "timestamp": "2026-12-26T22:03:24.441372593",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "two lanes - one subsample of the stated size over the pooled reads": {
+        "content": [
+            [
+                [
+                    {
+                        "id": "PRJ043_S01_gex"
+                    },
+                    "PRJ043_S01_gex.fastq.gz:md5,9c266f4e8f35cadc4668dba5f2d4b5c4"
+                ]
+            ],
+            [
+                [
+                    {
+                        "id": "PRJ043_S01_gex"
+                    },
+                    "PRJ043_S01_gex.subsample.json:md5,80756dfe5c7e9b0576a344e69666cc2c"
+                ]
+            ],
+            [
+                "versions.yml:md5,f15074b763554c68f016f14fb50610c6"
+            ]
+        ],
+        "timestamp": "2026-12-26T22:03:00.412527503",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "another seed draws another subsample": {
+        "content": [
+            [
+                "lane1_read02",
+                "lane1_read03",
+                "lane1_read04",
+                "lane1_read05",
+                "lane1_read06",
+                "lane1_read07",
+                "lane1_read10",
+                "lane1_read14",
+                "lane1_read16",
+                "lane1_read18",
+                "lane1_read19",
+                "lane1_read21",
+                "lane1_read24",
+                "lane1_read26",
+                "lane1_read27",
+                "lane1_read28",
+                "lane2_read03",
+                "lane2_read04",
+                "lane2_read05",
+                "lane2_read07",
+                "lane2_read08",
+                "lane2_read11",
+                "lane2_read12",
+                "lane2_read15",
+                "lane2_read16"
+            ]
+        ],
+        "timestamp": "2026-12-26T22:03:03.647965919",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}

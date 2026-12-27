@@ -1,0 +1,19 @@
+#!genome-build test
+c1	test	gene	100	900	.	+	.	gene_id "G1"; gene_name "KEPT_PC"; gene_biotype "protein_coding";
+c1	test	transcript	100	400	.	+	.	gene_id "G1"; transcript_id "T1"; gene_name "KEPT_PC"; gene_biotype "protein_coding"; transcript_biotype "protein_coding";
+c1	test	exon	100	400	.	+	.	gene_id "G1"; transcript_id "T1"; gene_name "KEPT_PC"; gene_biotype "protein_coding"; transcript_biotype "protein_coding"; exon_number "1";
+c1	test	transcript	100	900	.	+	.	gene_id "G1"; transcript_id "T2"; gene_name "KEPT_PC"; gene_biotype "protein_coding"; transcript_biotype "protein_coding"; tag "readthrough_transcript"; tag "basic";
+c1	test	exon	100	900	.	+	.	gene_id "G1"; transcript_id "T2"; gene_name "KEPT_PC"; gene_biotype "protein_coding"; transcript_biotype "protein_coding"; tag "readthrough_transcript"; tag "basic"; exon_number "1";
+c1	test	gene	1000	1200	.	+	.	gene_id "G2"; gene_name "PC_RETAINED_INTRON_ONLY"; gene_biotype "protein_coding";
+c1	test	transcript	1000	1200	.	+	.	gene_id "G2"; transcript_id "T3"; gene_name "PC_RETAINED_INTRON_ONLY"; gene_biotype "protein_coding"; transcript_biotype "retained_intron";
+c1	test	exon	1000	1200	.	+	.	gene_id "G2"; transcript_id "T3"; gene_name "PC_RETAINED_INTRON_ONLY"; gene_biotype "protein_coding"; transcript_biotype "retained_intron"; exon_number "1";
+c1	test	gene	1300	1500	.	-	.	gene_id "G3"; gene_name "KEPT_LNC"; gene_biotype "lncRNA";
+c1	test	transcript	1300	1500	.	-	.	gene_id "G3"; transcript_id "T4"; gene_name "KEPT_LNC"; gene_biotype "lncRNA"; transcript_biotype "lncRNA";
+c1	test	exon	1300	1500	.	-	.	gene_id "G3"; transcript_id "T4"; gene_name "KEPT_LNC"; gene_biotype "lncRNA"; transcript_biotype "lncRNA"; exon_number "1";
+c1	test	gene	150	300	.	+	.	gene_id "G4"; gene_name "PSEUDO"; gene_biotype "processed_pseudogene";
+c1	test	transcript	150	300	.	+	.	gene_id "G4"; transcript_id "T5"; gene_name "PSEUDO"; gene_biotype "processed_pseudogene"; transcript_biotype "processed_pseudogene";
+c1	test	exon	150	300	.	+	.	gene_id "G4"; transcript_id "T5"; gene_name "PSEUDO"; gene_biotype "processed_pseudogene"; transcript_biotype "processed_pseudogene"; exon_number "1";
+c1	test	gene	1600	1700	.	+	.	gene_id "G5"; gene_name "IGV_PSEUDO"; gene_biotype "IG_V_pseudogene";
+c1	test	transcript	1600	1700	.	+	.	gene_id "G5"; transcript_id "T6"; gene_name "IGV_PSEUDO"; gene_biotype "IG_V_pseudogene"; transcript_biotype "IG_V_pseudogene";
+c1	test	exon	1600	1700	.	+	.	gene_id "G5"; transcript_id "T6"; gene_name "IGV_PSEUDO"; gene_biotype "IG_V_pseudogene"; transcript_biotype "IG_V_pseudogene"; exon_number "1";
+c1	test	gene	1800	1900	.	+	.	gene_id "G6"; gene_name "GENE_LINE_ONLY"; gene_biotype "TR_C_gene";

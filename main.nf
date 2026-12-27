@@ -16,6 +16,7 @@
 include { SCRNASEQ                } from './workflows/scrnaseq'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { referenceInputs         } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -32,6 +33,7 @@ include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_scrn
 
 params {
     // Reference
+    skip_gtf_filter: Boolean
     save_reference: Boolean
 
     // Contaminant screen
@@ -121,6 +123,9 @@ workflow MAGIC_SCRNASEQ {
         captures,
         matrices,
         h5ad,
+        referenceInputs(params),
+        params.input ? true : false,
+        [ skip_kraken: params.skip_kraken, bracken_level: params.bracken_level, bracken_read_length: params.bracken_read_length ],
         params.multiqc_config,
         params.multiqc_logo,
         params.outdir,
