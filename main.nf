@@ -17,6 +17,7 @@ include { SCRNASEQ                } from './workflows/scrnaseq'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { referenceInputs         } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { starsoloWhitelists      } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -126,6 +127,7 @@ workflow MAGIC_SCRNASEQ {
         referenceInputs(params),
         params.input ? true : false,
         [ skip_kraken: params.skip_kraken, bracken_level: params.bracken_level, bracken_read_length: params.bracken_read_length ],
+        starsoloWhitelists(params),
         params.multiqc_config,
         params.multiqc_logo,
         params.outdir,

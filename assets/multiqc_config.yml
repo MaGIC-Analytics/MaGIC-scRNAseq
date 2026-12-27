@@ -11,8 +11,9 @@ subtitle: "Molecular and Genomics Informatics Core (MaGIC)"
 intro_text: >
   Quality control of this run of magic-scrnaseq. The General Statistics table gives the main
   figures per library. The sections below follow the analysis: read quality (FastQC, runs from
-  FASTQ files) and the contaminant screen (Kraken2, on the cDNA read of each gene-expression
-  library); then the software versions and the run's parameters.
+  FASTQ files), the contaminant screen (Kraken2, on the cDNA read of each gene-expression
+  library) and the alignment (STAR, for captures aligned with STARsolo); then the software
+  versions and the run's parameters.
 custom_logo: "multiqc_branding/MaGIC_LockUp_0f344c.png"
 custom_logo_dark: "multiqc_branding/MaGIC_LockUp_KO.png"
 custom_logo_title: "Molecular and Genomics Informatics Core (MaGIC)"
@@ -34,6 +35,7 @@ run_modules:
   - custom_content
   - fastqc
   - kraken
+  - star
 
 # The order in which MultiQC runs the modules. It sets the keys of the data (the General
 # Statistics sections and the custom-content anchors that the tests read): keep it as it is. The
@@ -42,6 +44,7 @@ module_order:
   - fastqc
   - custom_content
   - kraken
+  - star
 
 # The report's sections in the order of the analysis; a higher order is placed earlier. The
 # software versions and the workflow summary close the report.
@@ -52,6 +55,8 @@ report_section_order:
     order: 300
   kraken_screening:
     order: 250
+  star:
+    order: 200
   "magic-scrnaseq-methods-description":
     order: -1000
   # nf-core lint requires the key software_versions; MultiQC places the section by its anchor
@@ -99,7 +104,8 @@ section_comments:
   general_stats: >
     The main figures per library, in a fixed order. Every other column MultiQC collected is
     hidden, not removed: "Configure columns" above the table shows it. Read counts are in
-    millions; FastQC counts each lane of a library on its own row.
+    millions; FastQC counts each lane of a library on its own row, and STAR has one row per
+    capture, on all lanes of its library.
   kraken: >
     The screened reads of a library are a random subsample (<code>--kraken_subsample_n</code>,
     seeded with <code>--seed</code>) of its cDNA read (read 2 of 10x libraries, read 1 of Parse
@@ -110,14 +116,15 @@ section_comments:
     of the screened reads, with the reads screened and the reads of the library they were drawn
     from.
 
-# General Statistics. Visible, in this order: total reads (FastQC, per lane), top species as
-# % of the library and its name (Kraken screen). Every other column is hidden
+# General Statistics. Visible, in this order: total reads (FastQC, per lane), uniquely mapped
+# reads (STAR, per capture), top species as % of the library and its name (Kraken screen). Every other column is hidden
 # (table_columns_visible) and keeps the default placement 1000. A lower placement is placed
 # further left. Keys are the columns' IDs in the table (header_<ID> in the HTML), except the
 # custom-content columns, which go by their column keys.
 table_columns_placement:
   general_stats_table:
     fastqc-total_sequences: 10
+    star-uniquely_mapped_percent: 15
     top_taxon_pct_library: 20
     top_taxon_name: 30
 
@@ -129,6 +136,7 @@ table_columns_placement:
 table_columns_visible:
   general_stats_table: false
   fastqc-total_sequences: true
+  star-uniquely_mapped_percent: true
   "Custom content: kraken_library": true
 
 # Titles of the visible columns

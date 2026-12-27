@@ -1,0 +1,121 @@
+// STARsolo in whole runs of the test profile, without stub: two samples of real 10x 3' v3 reads on
+// two lanes (magic-testdata/scrnaseq/pbmc_tiny/) against the prepared mini reference. The cells are
+// compared with the fixture's truth table, the features with the run's own gene table and with the
+// fixture's expected STARsolo output, which was counted on the GTF without the biotype filter.
+// pipeline_info/ holds the collated versions.yml content. No output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test the STARsolo alignment"
+    script "../main.nf"
+    tag "pipeline"
+    tag "starsolo"
+
+    def samples = [ 'PRJ043_S01', 'PRJ043_S02' ]
+    def features = [ 'Gene', 'GeneFull_Ex50pAS', 'Velocyto' ]
+    // The task folders of STARsolo below the run's work folder, by capture
+    def taskDirs = { Object work ->
+        def found = [:]
+        new File(work.toString()).eachFileRecurse(groovy.io.FileType.DIRECTORIES) { dir ->
+            if (dir.name.endsWith('.Solo.out')) {
+                found[dir.name - '.Solo.out'] = dir.parentFile
+            }
+        }
+        return found
+    }
+    def mqcTable = { Object f ->
+        def lines = new File(f.toString()).readLines()
+        def header = lines[0].split('\t', -1) as List
+        lines.drop(1).collect { line -> [ header, line.split('\t', -1) as List ].transpose().collectEntries { kv -> [ (kv[0]): kv[1] ] } }
+    }
+
+    test("both samples: called cells, lanes and MultiQC; nothing of STARsolo published by default") {
+        when {
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
+                skip_kraken = true
+            }
+        }
+        then {
+            def outdir = new File(params.outdir)
+            def dirs = taskDirs(workDir)
+            def star = mqcTable(new File(outdir, 'multiqc/multiqc_data/multiqc_star.txt')).collectEntries { row -> [ (row.Sample): row ] }
+            def summary = { sample -> SoloOutput.summary(new File(dirs[sample], "${sample}.Solo.out/GeneFull_Ex50pAS/Summary.csv")) }
+            assert workflow.success
+            assertAll(
+                { assert dirs.keySet() == samples as Set },
+                // The called cells are the 200 cells of each sample; no background barcode is called
+                { samples.each { sample ->
+                    def called = SoloOutput.barcodes(new File(dirs[sample], "${sample}.Solo.out/GeneFull_Ex50pAS/filtered")).sort()
+                    assert called.size() == 200
+                    assert called == SoloOutput.truth(sample, 'cell')
+                } },
+                // Both lanes are read: the read pairs of L001 and L002 (64,256 + 63,805 and 65,764 + 64,785)
+                { assert summary('PRJ043_S01')['Number of Reads'] == '128061' && summary('PRJ043_S02')['Number of Reads'] == '130549' },
+                { assert star.keySet() == samples as Set },
+                { assert star.PRJ043_S01.total_reads as double == 64256 + 63805 && star.PRJ043_S02.total_reads as double == 65764 + 64785 },
+                // No BAM exists in the task folder, and nothing is published
+                { samples.each { sample -> assert !dirs[sample].list().any { n -> n.endsWith('.bam') || n.endsWith('.sam') } } },
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('starsolo: 2.7.11b') }
+            )
+        }
+    }
+
+    test("--save_bam, --save_align_intermeds and --save_reference: what is published, and its gene set") {
+        when {
+            params {
+                outdir               = "$outputDir"
+                input                = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
+                skip_kraken          = true
+                save_bam             = true
+                save_align_intermeds = true
+                save_reference       = true
+            }
+        }
+        then {
+            def outdir = new File(params.outdir)
+            def matrices = { sample, feature, kind -> new File(outdir, "align_matrices/${sample}.Solo.out/${feature}/${kind}") }
+            def expected = { sample, feature -> FixtureTables.path("expected/${sample}/Solo.out/${feature}/raw", 'pbmc_tiny') }
+            def table = mqcTable(new File(outdir, 'reference/genes.tsv'))
+            // Gene types of the fixture's GTF, by versioned gene ID
+            def types = SoloOutput.lines(FixtureTables.path('reference/genes.gtf.gz', 'pbmc_tiny'))
+                .findAll { line -> line.split('\t').size() > 2 && line.split('\t')[2] == 'gene' }
+                .collectEntries { line -> [ ((line =~ /gene_id "([^"]+)"/)[0][1]): (line =~ /gene_type "([^"]+)"/)[0][1] ] }
+            assert workflow.success
+            assertAll(
+                { assert outdir.list().sort() == [ 'align_matrices', 'alignments', 'multiqc', 'pipeline_info', 'reference' ] },
+                // --save_bam: the BAM of each capture and nothing else
+                { assert new File(outdir, 'alignments').list().sort() == samples.collect { s -> "${s}.Aligned.sortedByCoord.out.bam".toString() } },
+                { samples.each { s -> assert new File(outdir, "alignments/${s}.Aligned.sortedByCoord.out.bam").length() > 1000000 } },
+                // --save_align_intermeds: the Solo.out folder of each capture and nothing else
+                { assert new File(outdir, 'align_matrices').list().sort() == samples.collect { s -> "${s}.Solo.out".toString() } },
+                { samples.each { s ->
+                    assert new File(outdir, "align_matrices/${s}.Solo.out").list().sort() == [ 'Barcodes.stats' ] + features
+                    [ 'raw', 'filtered' ].each { kind ->
+                        assert matrices(s, 'GeneFull_Ex50pAS', kind).list().sort() == [ 'barcodes.tsv.gz', 'features.tsv.gz', 'matrix.mtx.gz' ]
+                        assert matrices(s, 'Velocyto', kind).list().sort() == [ 'ambiguous.mtx.gz', 'barcodes.tsv.gz', 'features.tsv.gz', 'spliced.mtx.gz', 'unspliced.mtx.gz' ]
+                    }
+                    // The called cells do not depend on the BAM
+                    assert SoloOutput.barcodes(matrices(s, 'GeneFull_Ex50pAS', 'filtered')).sort() == SoloOutput.truth(s, 'cell')
+                } },
+                // The features are the genes of the run's gene table: 63 of the mini GTF and uvGFP
+                { assert table.size() == 64 && table.any { row -> row.gene_id == 'uvGFP' } },
+                { samples.each { s -> features.each { feature -> assert SoloOutput.features(matrices(s, feature, 'raw')).sort() == table.collect { row -> row.gene_id_versioned }.sort() } } },
+                // The genes of the expected output that the run lacks are the 48 the biotype filter
+                // removes: pseudogenes, small RNA and mitochondrial tRNA and rRNA genes, the TEC
+                // gene, and the readthrough gene (the one protein-coding gene among them)
+                { samples.each { s -> features.each { feature ->
+                    def all = SoloOutput.features(expected(s, feature))
+                    def missing = all - SoloOutput.features(matrices(s, feature, 'raw'))
+                    assert all.size() == 112 && SoloOutput.features(matrices(s, feature, 'raw')) - all == []
+                    assert missing.countBy { gene -> types[gene] } == [
+                        Mt_tRNA: 22, Mt_rRNA: 2, snoRNA: 6, misc_RNA: 6, snRNA: 1, miRNA: 1, sRNA: 1, ribozyme: 1, TEC: 1,
+                        processed_pseudogene: 3, unprocessed_pseudogene: 1, transcribed_unprocessed_pseudogene: 1, rRNA_pseudogene: 1, protein_coding: 1 ]
+                    assert missing.findAll { gene -> types[gene] == 'protein_coding' }.collect { gene -> gene.tokenize('.')[0] } == [ 'ENSG00000289809' ]
+                } } },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

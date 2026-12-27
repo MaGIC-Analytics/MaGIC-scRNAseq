@@ -1,0 +1,199 @@
+//
+// QUANTIFY_STARSOLO on the reads of magic-testdata/scrnaseq/pbmc_tiny/ (10x 3' v3) and a STAR index
+// that PREPARE_SC_REFERENCE builds in `setup` from its mini genome, GTF and transgene. The
+// pipeline's conf/modules.config and the test profile (its numbers of EmptyDrops_CR) are in force.
+// Whitelists: the fixture's miniature list, plain and gzipped, and the invented lists of
+// tests/fixtures/starsolo_whitelists/ (see its README.md).
+//
+// Input order: ch_reads ([ capture_meta, [ fastq_1, ... ], [ fastq_2, ... ] ]), whitelists (map by
+// chemistry), ch_star_index.
+//
+nextflow_workflow {
+
+    name "Test Subworkflow QUANTIFY_STARSOLO"
+    script "../main.nf"
+    workflow "QUANTIFY_STARSOLO"
+    config "./nextflow.config"
+
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "quantify_starsolo"
+
+    setup {
+        run("PREPARE_SC_REFERENCE") {
+            script "../../prepare_sc_reference/main.nf"
+            workflow {
+                """
+                input[0] = '${FixtureTables.path('reference/genome.fa.gz', 'pbmc_tiny')}'
+                input[1] = '${FixtureTables.path('reference/genes.gtf.gz', 'pbmc_tiny')}'
+                input[2] = '${FixtureTables.path('reference/uvGFP.fa', 'pbmc_tiny')}'
+                input[3] = '${FixtureTables.path('reference/uvGFP.gtf', 'pbmc_tiny')}'
+                input[4] = null
+                input[5] = null
+                input[6] = null
+                input[7] = false
+                input[8] = channel.value([ 'starsolo' ])
+                """
+            }
+        }
+    }
+
+    // One capture as a channel item: the given lanes of a pbmc_tiny sample under any ID and chemistry
+    def capture = { String id, String sample, String chemistry, List lanes ->
+        def number = sample[-1]
+        def files = { String read -> '[ ' + lanes.collect { lane -> "file('${FixtureTables.path("fastq/${sample}_S${number}_${lane}_${read}_001.fastq.gz", 'pbmc_tiny')}', checkIfExists: true)" }.join(', ') + ' ]' }
+        "[ [ id: '${id}', chemistry: '${chemistry}', aligner: 'starsolo', pool_type: 'none' ], ${files('R1')}, ${files('R2')} ]"
+    }
+    def whitelist = { -> FixtureTables.path('reference/whitelist.txt', 'pbmc_tiny') }
+    // The miniature list gzipped, in the test's own folder
+    def gzippedWhitelist = { Object dir ->
+        def target = new File(new File(dir.toString()).parentFile, 'whitelists/miniature.txt.gz')
+        target.parentFile.mkdirs()
+        new java.util.zip.GZIPOutputStream(new FileOutputStream(target)).withCloseable { out -> out << new File(whitelist()).bytes }
+        return target.path
+    }
+    def ran = { wf -> wf.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.findAll { n -> n in [ 'GUNZIP_WHITELIST', 'STAR_STARSOLO' ] }.sort() }
+    def solo = { wf -> wf.out.solo.collectEntries { item -> [ (item[0].id): item ] } }
+    // The task folder of a capture, and STAR's command line in it
+    def taskDir = { item -> new File(item[1].toString()).parentFile }
+    def command = { item -> new File(taskDir(item), '.command.sh').text.split('\n\n')[0].replaceAll(/\\\n/, ' ').replaceAll(/\s+/, ' ') }
+
+    test("one gzipped list for two captures, unpacked once; the plain list gives the same output") {
+        when {
+            workflow {
+                """
+                // Chemistries 10x_3p_v3 and 10x_3p_v4 have the same geometry, so the two forms of
+                // the list are given as the lists of two chemistries
+                input[0] = channel.of(
+                    ${capture('PRJ043_S01', 'PRJ043_S01', '10x_3p_v3', [ 'L001', 'L002' ])},
+                    ${capture('PRJ043_S02', 'PRJ043_S02', '10x_3p_v3', [ 'L001', 'L002' ])},
+                    ${capture('PRJ043_S01__plain', 'PRJ043_S01', '10x_3p_v4', [ 'L001', 'L002' ])},
+                    ${capture('PRJ043_S02__plain', 'PRJ043_S02', '10x_3p_v4', [ 'L001', 'L002' ])}
+                )
+                input[1] = [ '10x_3p_v3': '${gzippedWhitelist(outputDir)}', '10x_3p_v4': '${whitelist()}' ]
+                input[2] = PREPARE_SC_REFERENCE.out.star_index
+                """
+            }
+        }
+        then {
+            def items = solo(workflow)
+            assert workflow.success
+            assertAll(
+                { assert ran(workflow) == [ 'GUNZIP_WHITELIST', 'STAR_STARSOLO', 'STAR_STARSOLO', 'STAR_STARSOLO', 'STAR_STARSOLO' ] },
+                // The emitted map is the capture_meta as given
+                { assert items.PRJ043_S01[0] == [ id: 'PRJ043_S01', chemistry: '10x_3p_v3', aligner: 'starsolo', pool_type: 'none' ] },
+                { assert items.keySet() == [ 'PRJ043_S01', 'PRJ043_S02', 'PRJ043_S01__plain', 'PRJ043_S02__plain' ] as Set },
+                { assert new File(items.PRJ043_S01[2].toString()).name == 'PRJ043_S01.Log.final.out' },
+                { [ 'PRJ043_S01', 'PRJ043_S02' ].each { sample ->
+                    def gzipped = SoloOutput.checksums(items[sample][1])
+                    // Three features with three raw and three filtered files (five for Velocyto),
+                    // their statistics and Barcodes.stats
+                    assert gzipped.size() == 31
+                    assert gzipped == SoloOutput.checksums(items["${sample}__plain".toString()][1])
+                    assert SoloOutput.barcodes("${items[sample][1]}/GeneFull_Ex50pAS/filtered").sort() == SoloOutput.truth(sample, 'cell')
+                } },
+                // No BAM is written without --save_bam, not even one that is discarded
+                { assert workflow.out.bam == [] },
+                { items.values().each { item -> assert !taskDir(item).list().any { n -> n.endsWith('.bam') || n.endsWith('.sam') } } }
+            )
+        }
+    }
+
+    test("the command line of each chemistry: barcode, UMI length and strand; the other options") {
+        when {
+            workflow {
+                """
+                input[0] = channel.of(
+                    ${capture('PRJ043_3P2', 'PRJ043_S01', '10x_3p_v2', [ 'L001' ])},
+                    ${capture('PRJ043_3P3', 'PRJ043_S01', '10x_3p_v3', [ 'L001' ])},
+                    ${capture('PRJ043_3P4', 'PRJ043_S01', '10x_3p_v4', [ 'L001' ])},
+                    ${capture('PRJ043_5P2', 'PRJ043_S01', '10x_5p_v2', [ 'L001' ])},
+                    ${capture('PRJ043_5P3', 'PRJ043_S01', '10x_5p_v3', [ 'L001', 'L002' ])}
+                )
+                input[1] = [ '10x_3p_v2', '10x_3p_v3', '10x_3p_v4', '10x_5p_v2', '10x_5p_v3' ].collectEntries { chemistry -> [ (chemistry): '${whitelist()}' ] }
+                input[2] = PREPARE_SC_REFERENCE.out.star_index
+                """
+            }
+        }
+        then {
+            def items = solo(workflow)
+            def geometry = [ PRJ043_3P2: [ 10, 'Forward' ], PRJ043_3P3: [ 12, 'Forward' ], PRJ043_3P4: [ 12, 'Forward' ], PRJ043_5P2: [ 10, 'Reverse' ], PRJ043_5P3: [ 12, 'Reverse' ] ]
+            def mapped = { id -> SoloOutput.summary("${items[id][1]}/GeneFull_Ex50pAS/Summary.csv")['Reads Mapped to GeneFull_Ex50pAS: Unique GeneFull_Ex50pAS'] as double }
+            assert workflow.success
+            assertAll(
+                { geometry.each { id, expected ->
+                    assert command(items[id]).contains(" --soloCBstart 1 --soloCBlen 16 --soloUMIstart 17 --soloUMIlen ${expected[0]} --soloStrand ${expected[1]} ")
+                } },
+                { assert command(items.PRJ043_3P3).endsWith(
+                    '--soloBarcodeReadLength 0 --soloFeatures Gene GeneFull_Ex50pAS Velocyto --soloUMIdedup 1MM_CR ' +
+                    '--soloCBmatchWLtype 1MM_multi_Nbase_pseudocounts --soloUMIfiltering MultiGeneUMI_CR --clipAdapterType CellRanger4 ' +
+                    '--outFilterScoreMin 30 --soloCellFilter EmptyDrops_CR 200 0.99 10 500 2000 25 0.01 2000 0.01 10000 --runRNGseed 42 --outSAMtype None') },
+                // The cDNA read first, the lanes of each read as one comma-joined list in order
+                { assert command(items.PRJ043_5P3).contains(
+                    ' --readFilesIn PRJ043_S01_S1_L001_R2_001.fastq.gz,PRJ043_S01_S1_L002_R2_001.fastq.gz PRJ043_S01_S1_L001_R1_001.fastq.gz,PRJ043_S01_S1_L002_R1_001.fastq.gz ') },
+                // The reads are 3' reads: counted on the other strand, fewer of them hit a gene
+                { assert mapped('PRJ043_3P3') > 0.7 && mapped('PRJ043_5P3') < 0.5 }
+            )
+        }
+    }
+
+    test("a capture whose chemistry has no whitelist stops the run") {
+        when {
+            workflow {
+                """
+                input[0] = channel.of(${capture('PRJ043_S01', 'PRJ043_S01', '10x_3p_v3', [ 'L001' ])})
+                input[1] = [ '10x_3p_v2': '${whitelist()}' ]
+                input[2] = PREPARE_SC_REFERENCE.out.star_index
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert !('STAR_STARSOLO' in ran(workflow))
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("Capture 'PRJ043_S01': no STARsolo barcode whitelist for chemistry 10x_3p_v3")
+        }
+    }
+
+    test("a list given as a URL is checked before STARsolo runs: two columns stop the run") {
+        when {
+            workflow {
+                """
+                input[0] = channel.of(${capture('PRJ043_S01', 'PRJ043_S01', '10x_3p_v3', [ 'L001' ])})
+                input[1] = [ '10x_3p_v3': 'file://${projectDir}/tests/fixtures/starsolo_whitelists/two_columns.txt.gz' ]
+                input[2] = PREPARE_SC_REFERENCE.out.star_index
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert !('STAR_STARSOLO' in ran(workflow))
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('two_columns.txt.gz\' has more than one column (line 1): a STARsolo whitelist holds one barcode per line; a translation table is not one')
+        }
+    }
+
+    test("two captures, a gzipped and a plain list - stub") {
+        options "-stub"
+        when {
+            workflow {
+                """
+                input[0] = channel.of(
+                    ${capture('PRJ043_S01', 'PRJ043_S01', '10x_3p_v3', [ 'L001', 'L002' ])},
+                    ${capture('PRJ043_S02', 'PRJ043_S02', '10x_5p_v2', [ 'L001', 'L002' ])}
+                )
+                input[1] = [ '10x_3p_v3': '${gzippedWhitelist(outputDir)}', '10x_5p_v2': '${whitelist()}' ]
+                input[2] = PREPARE_SC_REFERENCE.out.star_index
+                """
+            }
+        }
+        then {
+            def items = solo(workflow)
+            assert workflow.success
+            assertAll(
+                { assert ran(workflow) == [ 'GUNZIP_WHITELIST', 'STAR_STARSOLO', 'STAR_STARSOLO' ] },
+                { assert items.PRJ043_S02[0] == [ id: 'PRJ043_S02', chemistry: '10x_5p_v2', aligner: 'starsolo', pool_type: 'none' ] },
+                { assert new File(items.PRJ043_S01[1].toString()).list().sort() == [ 'Gene', 'GeneFull_Ex50pAS', 'Velocyto' ] },
+                { assert workflow.out.bam == [] }
+            )
+        }
+    }
+}

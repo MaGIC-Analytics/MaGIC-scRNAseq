@@ -1,0 +1,96 @@
+// The barcode geometry and strand STARsolo is given for each versioned 10x chemistry. The expected
+// values are those of Cell Ranger 11.0.0's chemistry_defs.json, named beside each: barcode of 16
+// bases at offset 0 and UMI at offset 16 of read 1, cDNA on read 2, strandedness '+' (Forward) or
+// '-' (Reverse).
+nextflow_function {
+
+    name "Test the STARsolo geometry by chemistry"
+    script "../../subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf"
+    function "starsoloGeometry"
+    tag "functions"
+    tag "starsolo_geometry"
+
+    test("10x_3p_v2 - SC3Pv2: UMI of 10 bases, strand +") {
+        when {
+            function {
+                """
+                input[0] = '10x_3p_v2'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ barcode_start: 1, barcode_length: 16, umi_start: 17, umi_length: 10, strand: 'Forward' ]
+        }
+    }
+
+    test("10x_3p_v3 - SC3Pv3-polyA: UMI of 12 bases, strand +") {
+        when {
+            function {
+                """
+                input[0] = '10x_3p_v3'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ barcode_start: 1, barcode_length: 16, umi_start: 17, umi_length: 12, strand: 'Forward' ]
+        }
+    }
+
+    test("10x_3p_v4 - SC3Pv4-polyA: UMI of 12 bases, strand +") {
+        when {
+            function {
+                """
+                input[0] = '10x_3p_v4'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ barcode_start: 1, barcode_length: 16, umi_start: 17, umi_length: 12, strand: 'Forward' ]
+        }
+    }
+
+    test("10x_5p_v2 - SC5P-R2: UMI of 10 bases, strand -") {
+        when {
+            function {
+                """
+                input[0] = '10x_5p_v2'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ barcode_start: 1, barcode_length: 16, umi_start: 17, umi_length: 10, strand: 'Reverse' ]
+        }
+    }
+
+    test("10x_5p_v3 - SC5P-R2-v3: UMI of 12 bases, strand -") {
+        when {
+            function {
+                """
+                input[0] = '10x_5p_v3'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ barcode_start: 1, barcode_length: 16, umi_start: 17, umi_length: 12, strand: 'Reverse' ]
+        }
+    }
+
+    test("a chemistry without a version stops the run") {
+        when {
+            function {
+                """
+                input[0] = '10x_3p'
+                """
+            }
+        }
+        then {
+            assert function.failed
+            assert function.stderr.join('\n').contains("STARsolo has no barcode geometry for chemistry '10x_3p': it takes 10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3")
+        }
+    }
+}

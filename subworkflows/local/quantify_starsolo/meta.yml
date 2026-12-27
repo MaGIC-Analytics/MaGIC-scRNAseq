@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "quantify_starsolo"
+description: |
+  STARsolo on the gene-expression library of each capture, one task per capture: alignment,
+  barcode and UMI demultiplexing, counting (Gene, GeneFull_Ex50pAS and Velocyto) and cell
+  calling. The lanes of the library go to STAR as two comma-joined lists, the cDNA read first;
+  nothing is concatenated or copied. The whitelist follows the capture's chemistry; a gzipped
+  list is unpacked once per distinct list (STAR reads plain text only), a plain one is used as
+  it is, and a list of more than one column stops the run. Barcode position, UMI length and
+  strand follow the chemistry as well.
+keywords:
+  - single-cell
+  - starsolo
+  - alignment
+  - counts
+components:
+  - gunzip
+  - star/starsolo
+  # functions included from utils_nfcore_scrnaseq_pipeline, under the names nf-core lint derives
+  - isurl
+  - starsologeometry
+  - whitelistproblem
+input:
+  - ch_reads:
+      description: |
+        Channel [ capture_meta, [ fastq_1, ... ], [ fastq_2, ... ] ], one item per capture with
+        the lanes of its gene-expression library in order; capture_meta holds id and chemistry (a
+        versioned 10x value). The file names of one capture are all different
+  - whitelists:
+      description: Map from chemistry to the path (text) of its barcode whitelist, one barcode per line, gzipped or not
+  - ch_star_index:
+      description: Value channel, [ meta, STAR index directory ]; the index is built with a GTF
+output:
+  - solo:
+      description: |
+        Channel [ capture_meta, <id>.Solo.out, <id>.Log.final.out ]. Solo.out holds Gene/,
+        GeneFull_Ex50pAS/ and Velocyto/, each with raw/ and, when a cell was called, filtered/;
+        its .mtx and .tsv files are gzipped
+  - bam:
+      description: Channel [ capture_meta, <id>.Aligned.sortedByCoord.out.bam ]; empty unless ext.args asks for a BAM
+authors:
+  - "Molecular and Genomics Informatics Core (MaGIC)"
+maintainers:
+  - "Molecular and Genomics Informatics Core (MaGIC)"

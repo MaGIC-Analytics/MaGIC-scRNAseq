@@ -1,6 +1,7 @@
-// The test profile as it is, without stub: the placeholder inputs pass every start-up check, the
-// reference is prepared, the reads go through FastQC and the contaminant screen (the sarscov2 test
-// database of the profile), and the run ends after MultiQC, which it says in its log. Assertions
+// The test profile as it is, without stub: the real tiny fixture passes every start-up check, the
+// reference is prepared, the reads go through FastQC, the contaminant screen (the sarscov2 test
+// database of the profile) and STARsolo, and the run ends after MultiQC, which it says in its log.
+// tests/starsolo.nf.test looks at the counts and the cells. Assertions
 // are on specific paths and values; nothing snapshots the output tree. The table is a copy with
 // resolved paths (tests/lib/FixtureTables.groovy), because its paths are relative to the fixture
 // folder.
@@ -16,7 +17,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir = "$outputDir"
-                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
             }
         }
 
@@ -26,14 +27,17 @@ nextflow_pipeline {
             assert workflow.success
             assertAll(
                 // log lines are in the run's own log, not in workflow.stdout
-                { assert new File("${metaDir}/nextflow.log").text.contains('no analysis step exists in this version yet, so the run ends after the start-up checks, the reference preparation, read QC and contaminant screen of a run from FASTQ files, and MultiQC') },
+                { assert new File("${metaDir}/nextflow.log").text.contains('no analysis step exists in this version yet, so the run ends after the start-up checks, the reference preparation, read QC, contaminant screen and STARsolo alignment (--aligner starsolo) of a run from FASTQ files, and MultiQC') },
                 { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
                 { assert report.isFile() && report.text.contains('MaGIC scRNA-seq QC report') },
                 { assert new File(outdir, 'multiqc/multiqc_data/multiqc_data.json').isFile() },
                 // pipeline_info/software_versions.yml: the pipeline and Nextflow versions, and those
                 // of the reference preparation
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('magic/scrnaseq: v0.1.0dev') },
-                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('star: 2.7.11b') }
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('star: 2.7.11b') },
+                // One STARsolo task per sample, and both samples in the report's STAR data
+                { assert workflow.trace.tasks().count { t -> t.name.contains(':QUANTIFY_STARSOLO:STAR_STARSOLO ') } == 2 },
+                { assert new File(outdir, 'multiqc/multiqc_data/multiqc_star.txt').readLines().drop(1).collect { line -> line.split('\t')[0] }.sort() == [ 'PRJ043_S01', 'PRJ043_S02' ] }
             )
         }
     }

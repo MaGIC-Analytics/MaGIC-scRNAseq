@@ -218,6 +218,28 @@ def versioned10xChemistries() {
 }
 
 //
+// Where STARsolo finds the barcode and the UMI on read 1 (start positions counted from 1, lengths
+// in bases), and the strand of the cDNA read (read 2) relative to the transcript, for each
+// versioned 10x chemistry. The values are those of the chemistry definitions of Cell Ranger
+// 11.0.0 (chemistry_defs.json; offsets there count from 0): SC3Pv2, SC3Pv3-polyA and
+// SC3Pv4-polyA for 3', SC5P-R2 and SC5P-R2-v3 for 5'. Another chemistry stops the run.
+//
+def starsoloGeometry(chemistry) {
+    def geometries = [
+        '10x_3p_v2': [ umi_length: 10, strand: 'Forward' ],
+        '10x_3p_v3': [ umi_length: 12, strand: 'Forward' ],
+        '10x_3p_v4': [ umi_length: 12, strand: 'Forward' ],
+        '10x_5p_v2': [ umi_length: 10, strand: 'Reverse' ],
+        '10x_5p_v3': [ umi_length: 12, strand: 'Reverse' ],
+    ]
+    def geometry = geometries.get(chemistry.toString())
+    if (geometry == null) {
+        error("STARsolo has no barcode geometry for chemistry '${chemistry}': it takes ${versioned10xChemistries().join(', ')}")
+    }
+    return [ barcode_start: 1, barcode_length: 16, umi_start: 17 ] + geometry
+}
+
+//
 // 3' gene-expression chemistries: Cell Ranger runs V(D)J only beside 5' or Flex
 //
 def threePrimeChemistries() {
@@ -592,6 +614,38 @@ def resolveWhitelist(pipeline_params, chemistry) {
     return value ? [ value, "starsolo_whitelists entry ${chemistry}".toString() ] : [ null, null ]
 }
 
+//
+// The whitelist of every versioned 10x chemistry that has one, as [ chemistry: path as text ]
+//
+def starsoloWhitelists(pipeline_params) {
+    return versioned10xChemistries()
+        .collectEntries { chemistry -> [ (chemistry): resolveWhitelist(pipeline_params, chemistry)[0] ] }
+        .findAll { _chemistry, value -> value }
+}
+
+//
+// A whitelist holds one barcode per line. STARsolo reads a file of two columns (a translation
+// table) without complaint and takes the barcodes of both columns, so such a file is refused.
+// The first 1,000 lines are read, through a gzip stream when the name ends in .gz. Returns the
+// problem as text, or null.
+//
+def whitelistProblem(value) {
+    def list = value instanceof Path ? value : file(value.toString())
+    def lines = []
+    try {
+        def raw = java.nio.file.Files.newInputStream(list)
+        def stream = list.name.endsWith('.gz') ? new java.util.zip.GZIPInputStream(raw) : raw
+        lines = new java.io.BufferedReader(new java.io.InputStreamReader(stream)).withCloseable { reader -> reader.lines().limit(1000).toList() }
+    } catch (java.io.IOException _e) {
+        return list.name.endsWith('.gz') ? 'cannot be read as a gzipped text file' : 'cannot be read as a text file'
+    }
+    def number = lines.findIndexOf { line -> line.trim() ==~ /.*[\s,;].*/ }
+    if (number >= 0) {
+        return "has more than one column (line ${number + 1}): a STARsolo whitelist holds one barcode per line; a translation table is not one".toString()
+    }
+    return null
+}
+
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     FUNCTIONS: input tables
@@ -749,7 +803,7 @@ def libraryText(lib) {
 // submitted. 'tables' is what readInputTables() returns. Returns
 //   [ errors: [ text, ... ], warnings: [ text, ... ], captures, matrices, h5ad ]
 // where captures, matrices and h5ad are the items of the three entry channels. Pure apart from
-// the existence checks of local paths.
+// the existence checks of local paths and the first lines of local STARsolo whitelists.
 //
 def startupProblems(pipeline_params, tables) {
     def errors   = []
@@ -910,6 +964,26 @@ def startupProblems(pipeline_params, tables) {
             errors << "--input rows ${libraryRows(lib)} (${libraryText(lib)}): no STARsolo barcode whitelist resolves for chemistry ${lib.chemistry}: give --starsolo_whitelist, or set the entry '${lib.chemistry}' of params.starsolo_whitelists in the site configuration"
         } else {
             used_whitelists[whitelist[0]] = whitelist[1]
+        }
+    }
+    used_whitelists.findAll { value, _source -> !isUrl(value) && pathExists(value) }.each { value, source ->
+        def problem = whitelistProblem(value)
+        if (problem) {
+            errors << "${source} '${pathText(value)}' ${problem}"
+        }
+    }
+
+    // STARsolo's task links all files of a library into one folder, under their own names
+    all_libraries.findAll { item -> item[0].aligner == 'starsolo' && item[1].modality == 'gex' }.each { item ->
+        def lib = item[1]
+        def repeated = lib.lanes
+            .collectMany { lane -> [ lane.fastq_1, lane.fastq_2 ] }
+            .findAll { fastq -> fastq != null }
+            .collect { fastq -> fastq.toString().tokenize('/')[-1] }
+            .countBy { name -> name }
+            .findAll { _name, count -> count > 1 }
+        if (repeated) {
+            errors << "--input rows ${libraryRows(lib)} (${libraryText(lib)}): --aligner starsolo needs a different file name for every FASTQ file of a library, but ${repeated.keySet().collect { name -> "'${pathText(name)}'" }.join(', ')} is the name of more than one; rename the files, or give links with different names"
         }
     }
 

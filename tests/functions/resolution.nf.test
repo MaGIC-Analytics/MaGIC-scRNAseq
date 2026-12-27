@@ -113,6 +113,24 @@ nextflow_function {
         }
     }
 
+    test("whitelists of a run - the site map without its empty entries; --starsolo_whitelist for every chemistry") {
+        function "starsoloWhitelists"
+        when {
+            function {
+                """
+                assert starsoloWhitelists([ starsolo_whitelist: null, starsolo_whitelists: [:] ]) == [:]
+                assert starsoloWhitelists([ starsolo_whitelist: '/wl/mine.txt', starsolo_whitelists: [ '10x_3p_v2': '/wl/v2.txt' ] ]) ==
+                    [ '10x_3p_v2': '/wl/mine.txt', '10x_3p_v3': '/wl/mine.txt', '10x_3p_v4': '/wl/mine.txt', '10x_5p_v2': '/wl/mine.txt', '10x_5p_v3': '/wl/mine.txt' ]
+                input[0] = [ starsolo_whitelist: null, starsolo_whitelists: [ '10x_3p_v2': '/wl/v2.txt', '10x_3p_v3': '/wl/v3.txt.gz', '10x_3p_v4': null, '10x_flex': '/wl/flex.txt' ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ '10x_3p_v2': '/wl/v2.txt', '10x_3p_v3': '/wl/v3.txt.gz' ]
+        }
+    }
+
     // ---------------------------------------------------------------- references
 
     test("references - a parameter wins over the genome entry, the entry fills the rest") {

@@ -7,8 +7,10 @@ one AnnData checkpoint (`--input_h5ad`); give exactly one. Every input table is 
 its schema in `assets/`, and the pipeline then runs its start-up checks: a run that cannot
 succeed stops before any task, with one message that lists every problem found.
 
-This version (0.1.0dev) is under construction: no analysis step exists yet, so a run ends after
-the start-up checks and MultiQC.
+This version (0.1.0dev) is under construction: no analysis step exists yet. A run from reads
+prepares the reference, runs the read QC and the contaminant screen, aligns with STARsolo when
+`--aligner starsolo` is given, and ends after MultiQC; any other run ends after the start-up
+checks and MultiQC.
 
 IDs (`sample`, `pool_id`, `capture`, `subset_id`, `--analysis_id`) match
 `^[A-Za-z0-9_.-]{1,64}$` (a `capture` at most 32 characters, `--analysis_id` at most 40) and
@@ -98,7 +100,23 @@ PRJ042_S04,fastq/PRJ042_S04_c2_S10_L001_R1_001.fastq.gz,fastq/PRJ042_S04_c2_S10_
 - **STARsolo whitelist.** Each library takes the site's whitelist of its chemistry
   (`params.starsolo_whitelists` in the site configuration), or `--starsolo_whitelist`, one file
   that overrides it and is allowed only when the run has one versioned chemistry. A library
-  whose whitelist resolves from neither stops the run.
+  whose whitelist resolves from neither stops the run. A whitelist holds one barcode per line,
+  gzipped (a name ending in `.gz`) or not; a file of two columns (a translation table) stops
+  the run. STAR reads plain text only, so a gzipped list is unpacked once per run.
+- **STARsolo.** Each capture is aligned and counted in one task, all lanes of its library
+  together. Read 1 gives a barcode of 16 bases and a UMI of 10 (`10x_3p_v2`, `10x_5p_v2`) or 12
+  bases (`10x_3p_v3`, `10x_3p_v4`, `10x_5p_v3`); bases after them are ignored. Read 2 is
+  aligned, on the transcript's strand for 3' and on the other for 5' chemistries (5' libraries
+  are counted from read 2 only). The count matrix is `GeneFull_Ex50pAS` (exons and introns), with
+  `Gene` (exons) and `Velocyto` (spliced, unspliced, ambiguous) beside it, and the cells are
+  called with `EmptyDrops_CR`. Barcode correction, UMI counting, read clipping and the
+  alignment score follow STAR's settings for agreement with Cell Ranger. **The declared
+  chemistry must be the true one: STARsolo does not detect it, and a run with the whitelist of
+  another chemistry ends normally, with few and false cells.** `Reads With Valid Barcodes` in
+  `Summary.csv` (`--save_align_intermeds`) shows it: nearly all reads of a library match the
+  right whitelist, and only a small share a wrong one (`10x_3p_v2` and `10x_5p_v2` share one
+  list, so it does not tell these two apart). The FASTQ files of one library need different file
+  names, also when they lie in different folders.
 - **References.** An unset aligner index is built when `--fasta` and `--gtf` resolve (as
   parameters or from the `--genome` entry). A `--genome` entry gives the STARsolo index in its
   field `starsolo_index`; its `star_index` field (a bulk RNA-seq index on an unfiltered GTF) is
@@ -139,6 +157,10 @@ PRJ042_S04,fastq/PRJ042_S04_c2_S10_L001_R1_001.fastq.gz,fastq/PRJ042_S04_c2_S10_
   each gene-expression library (read 2 of 10x libraries, `fastq_1` of Parse libraries) and one
   subsample of `--kraken_subsample_n` reads over all its lanes, seeded with `--seed`; `csp`,
   `hto`, `vdj_t` and `vdj_b` libraries are not screened. FastQC runs on every library.
+  Bracken wants the database file nearest the length of the screened read: read 2 of a 10x 3' v3
+  library is about 90 bases, for which the default `--bracken_read_length` 100 is the nearest of
+  the usual files (50, 75, 100, 150, ...). Change the value when the cDNA read is far from 100
+  bases.
 
 ## Matrices (`--input_matrices`)
 
@@ -250,13 +272,14 @@ their CPU path and request no GPU. To switch a flag off on the command line, wri
 nf-test test --profile +docker --ci
 ```
 
-The test profile (`-profile test`) reads placeholder inputs from MaGIC-TestData through
-`MAGIC_TESTDATA_BASE` (a checkout of that repository). Its tables hold paths relative to their
-own folder, `scrnaseq/pipeline/`, and a relative path in a samplesheet is resolved against the
-folder the run is launched from. The pipeline tests therefore pass a copy of each table with
-its paths resolved. A plain `nextflow run ... -profile test` passes the start-up checks when it
-is launched from a folder where `fastq/` and `reference/` resolve to the fixture folders (for
-example links to them); launched elsewhere, the samplesheet schema reports the missing files.
+The test profile (`-profile test`) reads a tiny set of real 10x 3' v3 reads from MaGIC-TestData
+(`scrnaseq/pbmc_tiny/`) through `MAGIC_TESTDATA_BASE` (a checkout of that repository) and aligns
+them with STARsolo. The fixture tables hold paths relative to their own folder, and a relative
+path in a samplesheet is resolved against the folder the run is launched from. The pipeline tests
+therefore pass a copy of each table with its paths resolved. A plain
+`nextflow run ... -profile test` passes the start-up checks when it is launched from a folder
+where `fastq/` resolves to the fixture's (for example a link to it); launched elsewhere, the
+samplesheet schema reports the missing files.
 
 ## Running the pipeline
 

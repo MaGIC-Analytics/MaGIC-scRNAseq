@@ -15,6 +15,11 @@
                         "git_sha": "e53065dc88b45d4764d0149f32d76e6270e1c9d6",
                         "installed_by": ["modules"]
                     },
+                    "gunzip": {
+                        "branch": "master",
+                        "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+                        "installed_by": ["modules"]
+                    },
                     "kraken2/kraken2": {
                         "branch": "master",
                         "git_sha": "e9d938d57e8cdc95cbbe66234f91a2353312427f",
@@ -38,6 +43,11 @@
                     "star/genomegenerate": {
                         "branch": "master",
                         "git_sha": "9804fc814f848fd7100b2203e35ff6d5321d031f",
+                        "installed_by": ["modules"]
+                    },
+                    "star/starsolo": {
+                        "branch": "master",
+                        "git_sha": "bf86fafe56ce34225317ddcd54a3e7649462ec3b",
                         "installed_by": ["modules"]
                     },
                     "untar": {

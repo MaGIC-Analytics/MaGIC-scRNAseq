@@ -178,8 +178,8 @@ nextflow_function {
                 """
                 input[0] = [ species: 'human', input: 'in.csv', aligner: 'starsolo', analysis_id: 'magic_scrnaseq', skip_kraken: true,
                              fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf',
-                             starsolo_whitelist: '${projectDir}/main.nf',
-                             starsolo_whitelists: [ '10x_3p_v3': '${projectDir}/main.nf', '10x_5p_v2': '${projectDir}/tests/functions/does_not_exist/737K.txt' ] ]
+                             starsolo_whitelist: '${projectDir}/tests/fixtures/starsolo_whitelists/one_column.txt',
+                             starsolo_whitelists: [ '10x_3p_v3': '${projectDir}/tests/fixtures/starsolo_whitelists/one_column.txt.gz', '10x_5p_v2': '${projectDir}/tests/functions/does_not_exist/737K.txt' ] ]
                 input[1] = [ input: [
                     [ row: 1, sample: 'PRJ042_S14', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
                     [ row: 2, sample: 'PRJ042_S16', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'gex', chemistry: '10x_5p_v2', feature_ref: [], capture: [] ],
@@ -201,7 +201,7 @@ nextflow_function {
                 """
                 input[0] = [ species: 'human', input: 'in.csv', aligner: 'starsolo', analysis_id: 'magic_scrnaseq', skip_kraken: true,
                              fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf',
-                             starsolo_whitelists: [ '10x_3p_v3': '${projectDir}/main.nf', '10x_5p_v2': '${projectDir}/tests/functions/does_not_exist/737K.txt' ] ]
+                             starsolo_whitelists: [ '10x_3p_v3': '${projectDir}/tests/fixtures/starsolo_whitelists/one_column.txt.gz', '10x_5p_v2': '${projectDir}/tests/functions/does_not_exist/737K.txt' ] ]
                 input[1] = [ input: [
                     [ row: 1, sample: 'PRJ042_S14', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
                     [ row: 2, sample: 'PRJ042_S16', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'gex', chemistry: '10x_5p_v2', feature_ref: [], capture: [] ],
@@ -213,6 +213,57 @@ nextflow_function {
             assert function.success
             assert function.result.errors == [
                 "starsolo_whitelists entry 10x_5p_v2 '${projectDir}/tests/functions/does_not_exist/737K.txt' does not exist".toString(),
+            ]
+        }
+    }
+
+    test("STARsolo - a whitelist of two columns, plain and gzipped, and a .gz that is none; an unused entry is not read") {
+        when {
+            function {
+                """
+                def lists = '${projectDir}/tests/fixtures/starsolo_whitelists'
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'starsolo', analysis_id: 'magic_scrnaseq', skip_kraken: true,
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf',
+                             starsolo_whitelists: [ '10x_3p_v2': lists + '/two_columns.txt', '10x_3p_v3': lists + '/two_columns.txt.gz', '10x_3p_v4': lists + '/not_gzip.txt.gz',
+                                                    '10x_5p_v2': lists + '/two_columns.txt', '10x_5p_v3': lists + '/one_column.txt.gz' ] ]
+                input[1] = [ input: [ '10x_3p_v2', '10x_3p_v3', '10x_3p_v4', '10x_5p_v3' ].withIndex().collect { chemistry, i ->
+                    [ row: i + 1, sample: 'PRJ042_S1' + i, fastq_1: i + '_R1.fastq.gz', fastq_2: i + '_R2.fastq.gz', modality: 'gex', chemistry: chemistry, feature_ref: [], capture: [] ]
+                } ]
+                """
+            }
+        }
+        then {
+            def lists = "${projectDir}/tests/fixtures/starsolo_whitelists".toString()
+            def two = 'has more than one column (line 1): a STARsolo whitelist holds one barcode per line; a translation table is not one'
+            assert function.success
+            assert function.result.errors == [
+                "starsolo_whitelists entry 10x_3p_v2 '${lists}/two_columns.txt' ${two}".toString(),
+                "starsolo_whitelists entry 10x_3p_v3 '${lists}/two_columns.txt.gz' ${two}".toString(),
+                "starsolo_whitelists entry 10x_3p_v4 '${lists}/not_gzip.txt.gz' cannot be read as a gzipped text file".toString(),
+            ]
+        }
+    }
+
+    test("STARsolo - two files of one library with the same name; Cell Ranger takes them") {
+        when {
+            function {
+                """
+                def rows = [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: '/run1/S01_R1.fastq.gz', fastq_2: '/run1/S01_R2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S01', fastq_1: '/run2/S01_R1.fastq.gz', fastq_2: '/run2/S01_L2_R2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S02', fastq_1: '/run3/S01_R1.fastq.gz', fastq_2: '/run3/S01_R2.fastq.gz', modality: 'gex', chemistry: '10x_3p_v3', feature_ref: [], capture: [] ],
+                ]
+                def settings = [ species: 'human', input: 'in.csv', analysis_id: 'magic_scrnaseq', skip_kraken: true, fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf' ]
+                assert startupProblems(settings + [ aligner: 'cellranger' ], [ input: rows ]).errors == []
+                input[0] = settings + [ aligner: 'starsolo', starsolo_whitelist: '${projectDir}/tests/fixtures/starsolo_whitelists/one_column.txt' ]
+                input[1] = [ input: rows ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input rows 1, 2 (sample 'PRJ042_S01', modality gex): --aligner starsolo needs a different file name for every FASTQ file of a library, but 'S01_R1.fastq.gz' is the name of more than one; rename the files, or give links with different names",
             ]
         }
     }

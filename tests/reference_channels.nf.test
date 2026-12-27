@@ -24,9 +24,10 @@ nextflow_workflow {
                 input[3] = [:]
                 input[4] = false
                 input[5] = [ skip_kraken: false, bracken_level: 'S', bracken_read_length: 100 ]
-                input[6] = null
+                input[6] = [:]
                 input[7] = null
-                input[8] = params.outdir
+                input[8] = null
+                input[9] = params.outdir
                 """
             }
         }

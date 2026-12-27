@@ -9,7 +9,8 @@ The directories listed below will be created in the results directory after the 
 This version (0.1.0dev) has no analysis step yet: a run writes `multiqc/` and `pipeline_info/`,
 and a run from FASTQ files with the contaminant screen also `krona/`. Nothing else is published
 unless a `--save_*` option asks for it: `--save_reference` publishes the reference a run from
-FASTQ files prepares, `--save_qc_files` the FastQC, Kraken2 and Bracken files.
+FASTQ files prepares, `--save_qc_files` the FastQC, Kraken2 and Bracken files,
+`--save_align_intermeds` the aligner's matrices and `--save_bam` its BAM files.
 
 ## Pipeline overview
 
@@ -18,6 +19,7 @@ The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes d
 - [Reference](#reference) - The reference a run from FASTQ files prepares (with `--save_reference`)
 - [Read QC](#read-qc) - FastQC on every library of a run from FASTQ files (with `--save_qc_files`)
 - [Contaminant screen](#contaminant-screen) - Kraken2, Bracken and Krona on the cDNA read of each gene-expression library
+- [STARsolo](#starsolo) - Matrices and BAM files of captures aligned with STARsolo (with `--save_align_intermeds` and `--save_bam`)
 - [MultiQC](#multiqc) - Aggregate report describing results and QC from the whole pipeline
 - [Pipeline information](#pipeline-information) - Report metrics generated during the workflow execution
 
@@ -101,6 +103,35 @@ lanes (the screened pool and the library), and the top five taxa with their read
 screened reads and % of the library (equal here, as the reads are not trimmed). Every
 percentage is a share of the screened reads. The General Statistics table shows the top taxon
 and its share.
+
+### STARsolo
+
+<details markdown="1">
+<summary>Output files</summary>
+
+- `align_matrices/` (only with `--save_align_intermeds`)
+  - `<capture_id>.Solo.out/<feature>/raw/`, `<capture_id>.Solo.out/<feature>/filtered/`: the
+    matrices of all barcodes of the whitelist and of the called cells, for the features
+    `GeneFull_Ex50pAS` (exonic and intronic reads: the count matrix), `Gene` (exonic reads) and
+    `Velocyto`. Each folder holds `barcodes.tsv.gz`, `features.tsv.gz` and `matrix.mtx.gz`
+    (`Velocyto`: `spliced.mtx.gz`, `unspliced.mtx.gz` and `ambiguous.mtx.gz`). `filtered/` is
+    missing when no cell was called.
+  - `<capture_id>.Solo.out/<feature>/Summary.csv`, `Features.stats`, `UMIperCellSorted.txt`,
+    `<capture_id>.Solo.out/Barcodes.stats`: STARsolo's figures.
+- `alignments/` (only with `--save_bam`)
+  - `<capture_id>.Aligned.sortedByCoord.out.bam`: the aligned reads, sorted by position, with
+    the barcode and UMI as read (`CR`, `UR`) and corrected (`CB`, `UB`) and the gene (`GX`,
+    `GN`). Unmapped reads are not in it, and no index is written.
+
+</details>
+
+[STARsolo](https://github.com/alexdobin/STAR/blob/2.7.11b/docs/STARsolo.md) aligns the
+gene-expression library of each capture, corrects barcodes against the whitelist of its
+chemistry, counts UMIs per gene and calls the cells (`EmptyDrops_CR`), all lanes together. The
+cells of a capture are the barcodes of `GeneFull_Ex50pAS/filtered/`: STARsolo calls cells for
+each feature on its own, so the other `filtered/` folders can hold other barcodes. Without
+`--save_bam` no BAM is written at all. In MultiQC, STAR's section and the General Statistics
+table show the mapped reads per capture.
 
 ### MultiQC
 

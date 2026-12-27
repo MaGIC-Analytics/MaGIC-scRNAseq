@@ -9,6 +9,7 @@ include { UNTAR as UNTAR_KRAKEN_DB  } from '../modules/nf-core/untar/main'
 include { CONTAMINANT_SCREEN        } from '../subworkflows/local/contaminant_screen'
 include { DEMUX_OR_MERGE_SAMPLES    } from '../subworkflows/local/demux_or_merge_samples'
 include { PREPARE_SC_REFERENCE      } from '../subworkflows/local/prepare_sc_reference'
+include { QUANTIFY_STARSOLO         } from '../subworkflows/local/quantify_starsolo'
 include { captureLibraries          } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { fastqcSampleNames         } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { paramsSummaryMap          } from 'plugin/nf-schema'
@@ -35,6 +36,7 @@ workflow SCRNASEQ {
     references     // map: fasta, gtf, extra_fasta, extra_gtf, exogenous_features, kraken_db and the aligner indices, each a path or null; skip_gtf_filter
     fastq_mode     // boolean: the run starts from FASTQ files (--input)
     read_qc        // map: skip_kraken (boolean), bracken_level (rank code), bracken_read_length (integer)
+    starsolo_whitelists // map: versioned 10x chemistry to STARsolo whitelist path; empty without one
     multiqc_config
     multiqc_logo
     outdir
@@ -44,7 +46,7 @@ workflow SCRNASEQ {
     def ch_versions = channel.empty()
     def ch_multiqc_files = channel.empty()
 
-    log.info "magic/scrnaseq ${workflow.manifest.version}: no analysis step exists in this version yet, so the run ends after the start-up checks, the reference preparation, read QC and contaminant screen of a run from FASTQ files, and MultiQC."
+    log.info "magic/scrnaseq ${workflow.manifest.version}: no analysis step exists in this version yet, so the run ends after the start-up checks, the reference preparation, read QC, contaminant screen and STARsolo alignment (--aligner starsolo) of a run from FASTQ files, and MultiQC."
 
     // ======================================================================== ENTRY A: FASTQ
     // Reference preparation, read QC, the contaminant screen and quantification (Cell Ranger,
@@ -54,6 +56,7 @@ workflow SCRNASEQ {
     def ch_reference_genes     = channel.value([]) // value: genes.tsv or []
     def ch_exogenous_features  = channel.value([]) // value: exogenous_features.txt or []
     def ch_fastqc_names        = channel.value([]) // value: MultiQC sample names of the FastQC reports, or []
+    def ch_starsolo            = channel.empty()   // [ capture_meta, <id>.Solo.out, <id>.Log.final.out ]
     if (fastq_mode) {
         // The aligners of the run decide which indices are built
         def ch_aligners = ch_captures
@@ -111,7 +114,22 @@ workflow SCRNASEQ {
                 .mix(CONTAMINANT_SCREEN.out.multiqc_files)
                 .mix(CONTAMINANT_SCREEN.out.screen_mqc)
         }
+
+        // STARsolo, for the captures whose aligner it is: such a capture holds one library, its
+        // gene-expression library (the start-up checks refuse any other)
+        def ch_starsolo_reads = ch_captures
+            .filter { capture_meta, _libraries -> capture_meta.aligner == 'starsolo' }
+            .flatMap { capture_meta, libraries ->
+                captureLibraries(capture_meta, libraries).collect { _meta, fastq_1, fastq_2 -> [ capture_meta, fastq_1, fastq_2 ] }
+            }
+        QUANTIFY_STARSOLO(ch_starsolo_reads, starsolo_whitelists, PREPARE_SC_REFERENCE.out.star_index)
+        ch_starsolo = QUANTIFY_STARSOLO.out.solo
+        ch_multiqc_files = ch_multiqc_files.mix(ch_starsolo.map { _capture_meta, _solo, log_final -> log_final })
     }
+
+    // The matrices of each aligner become the pipeline's objects HERE: the ingestion module takes
+    // ch_starsolo (with ch_reference_genes and ch_exogenous_features) and fills ch_from_fastq.
+    // Until it exists no capture of a FASTQ run goes further.
     def ch_from_fastq = ch_captures.filter { _item -> false }
 
     // ===================================================================== ENTRY B: MATRICES
@@ -200,8 +218,8 @@ workflow SCRNASEQ {
         )
 
     //
-    // MODULE: MultiQC. Files: the read QC and contaminant screen of a run from FASTQ files, the
-    // collated versions and the workflow summary. Configs: the pipeline's, then
+    // MODULE: MultiQC. Files: the read QC, contaminant screen and STARsolo logs of a run from FASTQ
+    // files, the collated versions and the workflow summary. Configs: the pipeline's, then
     // --multiqc_config, so a file given there overrides the pipeline's. Sample names: the
     // FastQC reports are renamed by lane and read (--replace-names; [] in the other modes).
     // Branding: assets/multiqc_branding/ (logos, favicon, CSS) is the first file of the list, so
@@ -238,6 +256,7 @@ workflow SCRNASEQ {
     metrics        = ch_metrics                  // channel: [ capture_meta, metrics.json ]
     web_summary    = ch_web_summary              // channel: [ capture_meta, [ html, ... ] ]
     h5ad           = ch_h5ad                     // channel: [ meta, h5ad, vdj_h5mu | [], prot_h5ad | [] ]
+    starsolo           = ch_starsolo             // channel: [ capture_meta, <id>.Solo.out, <id>.Log.final.out ], captures aligned with STARsolo
     genes              = ch_reference_genes      // value: genes.tsv, or [] without a reference preparation
     exogenous_features = ch_exogenous_features   // value: exogenous_features.txt, or []
 }

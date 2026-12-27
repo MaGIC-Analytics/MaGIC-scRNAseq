@@ -38,12 +38,21 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
   top taxa as shares of the screened reads, in MultiQC. Krona plots in `krona/`; FastQC, Kraken2
   and Bracken files in `fastqc/`, `kraken2/` and `bracken/` with `--save_qc_files`. The test
   profile screens with the sarscov2 Kraken2 + Bracken test database of nf-core/test-datasets.
+- STARsolo alignment (`QUANTIFY_STARSOLO`, `--aligner starsolo`) of 10x gene-expression libraries
+  with a versioned chemistry: one task per capture on all its lanes, barcode, UMI length and
+  strand by chemistry, counts for `GeneFull_Ex50pAS`, `Gene` and `Velocyto`, cells called with
+  `EmptyDrops_CR`. A gzipped whitelist is unpacked once per run; a whitelist of two columns, and
+  two files of one library with the same name, stop the run at start-up. `--save_align_intermeds`
+  publishes the matrices to `align_matrices/`, `--save_bam` the BAM files to `alignments/`;
+  without it no BAM is written. STAR's log is in the MultiQC report. The test profile aligns the
+  reads of the real tiny fixture and finds its cells.
 
 ### `Fixed`
 
 ### `Dependencies`
 
 - nf-core modules `star/genomegenerate` (STAR 2.7.11b) and `untar`.
+- nf-core modules `star/starsolo` (STAR 2.7.11b) and `gunzip`.
 - nf-core modules `fastqc` (FastQC 0.13.0), `kraken2/kraken2` (Kraken2 2.17.2), `bracken/bracken` (Bracken 3.1),
   `krakentools/kreport2krona` (KrakenTools 1.2.1) and `krona/ktimporttext` (Krona 2.8.1).
 

@@ -11,9 +11,10 @@ from matrices quantified elsewhere, to annotated, integrated cells and reports.
 > [!IMPORTANT]
 > **Under construction.** This version (0.1.0dev) checks its inputs and parameters, prepares the
 > reference and runs the read QC (FastQC) and the contaminant screen (Kraken2, Bracken, Krona) of
-> a run from FASTQ files, and writes the MultiQC report and `pipeline_info/`; no analysis step
-> exists yet. Every run ends after these steps and MultiQC, and says so in its log. The parameters, the input tables and their
-> rules are complete and documented below and in [docs/usage.md](docs/usage.md).
+> a run from FASTQ files, aligns 10x gene expression with STARsolo (`--aligner starsolo`), and
+> writes the MultiQC report and `pipeline_info/`; Cell Ranger, split-pipe and the analysis steps
+> do not exist yet. Every run ends after these steps and MultiQC, and says so in its log. The
+> parameters, the input tables and their rules are complete and documented below and in [docs/usage.md](docs/usage.md).
 
 ## Three ways in
 
@@ -106,13 +107,12 @@ configuration and loaded with `-c`; an explicit parameter (`--fasta`, `--gtf`,
 nf-test test --profile +docker --ci
 ```
 
-The test profile (`-profile test`) uses placeholder inputs from
-[MaGIC-TestData](https://github.com/MaGIC-Analytics/MaGIC-TestData) (`scrnaseq/pipeline/`): they
-pass every start-up check, and the run ends after MultiQC. `MAGIC_TESTDATA_BASE` points at a
+The test profile (`-profile test`) uses a tiny set of real 10x 3' v3 reads from
+[MaGIC-TestData](https://github.com/MaGIC-Analytics/MaGIC-TestData) (`scrnaseq/pbmc_tiny/`): two
+samples of 200 cells, aligned with STARsolo against a mini genome. `MAGIC_TESTDATA_BASE` points at a
 checkout of that repository. The fixture tables hold paths relative to their own folder, which
 are resolved against the launch folder: the tests pass copies with resolved paths, and a plain
-`-profile test` run passes start-up when launched from a folder where `fastq/` and
-`reference/` resolve (see [docs/usage.md](docs/usage.md#running-the-tests)).
+`-profile test` run passes start-up when launched from a folder where `fastq/` resolves (see [docs/usage.md](docs/usage.md#running-the-tests)).
 
 ## Credits
 

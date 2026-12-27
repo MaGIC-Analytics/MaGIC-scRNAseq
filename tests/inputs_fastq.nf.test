@@ -123,6 +123,9 @@ nextflow_pipeline {
         }
         then {
             assert workflow.success
+            // One STARsolo task per capture; the plain lists are not unpacked
+            assert workflow.trace.tasks().count { t -> t.name.contains(':STAR_STARSOLO ') } == 5
+            assert !workflow.trace.tasks().any { t -> t.name.contains(':GUNZIP_WHITELIST') }
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
     }

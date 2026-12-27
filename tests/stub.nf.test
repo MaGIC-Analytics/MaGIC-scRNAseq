@@ -16,7 +16,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir = "$outputDir"
-                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
             }
             // The limit: the stub run takes well under a minute. After it, the Nextflow process
             // of this test (its command line names the test's own folder) is stopped and a marker
@@ -42,13 +42,15 @@ nextflow_pipeline {
             assertAll(
                 // The reference preparation (STARsolo, so the STAR index), the read QC and the
                 // contaminant screen of the two libraries (the test profile's database is an archive,
-                // so it is unpacked first), and MultiQC. No vendor aligner runs, so no vendor image is
-                // pulled.
+                // so it is unpacked first), STARsolo on the two libraries (the whitelist is plain, so
+                // nothing is unpacked for it), and MultiQC. No vendor aligner runs, so no vendor
+                // image is pulled.
                 { assert names.collect { n -> n.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
                     'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
                     'KRAKEN2_KRAKEN2', 'KRAKEN2_KRAKEN2', 'KRAKENTOOLS_KREPORT2KRONA', 'KRAKENTOOLS_KREPORT2KRONA',
                     'KRAKEN_SCREEN_TABLE', 'KRONA_COMBINED', 'KRONA_SAMPLE', 'KRONA_SAMPLE', 'MULTIQC',
-                    'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND', 'UNTAR_KRAKEN_DB' ] },
+                    'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE', 'STAR_GENOMEGENERATE', 'STAR_STARSOLO', 'STAR_STARSOLO',
+                    'TRANSGENE_APPEND', 'UNTAR_KRAKEN_DB' ] },
                 { assert !names.any { n -> n.contains('CELLRANGER') || n.contains('SPLITPIPE') } },
                 // Published: exactly krona/, multiqc/ and pipeline_info/
                 { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
