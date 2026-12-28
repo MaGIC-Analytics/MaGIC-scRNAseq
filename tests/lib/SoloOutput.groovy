@@ -28,13 +28,15 @@ class SoloOutput {
         }
     }
 
-    // Every file of a folder by relative path ('.gz' left out) with the md5 of its unpacked text
+    // Every file of a folder by relative path ('.gz' left out) with the md5 of its bytes, those of
+    // a gzipped file after unpacking (the gzip header holds a time)
     static Map<String, String> checksums(Object folder) {
         def root = new File(folder.toString())
         def sums = new TreeMap<String, String>()
         root.eachFileRecurse(groovy.io.FileType.FILES) { f ->
             def name = root.toPath().relativize(f.toPath()).toString().replaceFirst(/\.gz$/, '')
-            sums[name] = lines(f).join('\n').md5()
+            assert !sums.containsKey(name) : "${name} is in ${root} both plain and gzipped"
+            sums[name] = (f.name.endsWith('.gz') ? new java.util.zip.GZIPInputStream(new FileInputStream(f)).bytes : f.bytes).md5()
         }
         return sums
     }

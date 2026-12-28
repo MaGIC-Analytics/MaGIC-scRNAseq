@@ -2,6 +2,7 @@
 // two lanes (magic-testdata/scrnaseq/pbmc_tiny/) against the prepared mini reference. The cells are
 // compared with the fixture's truth table, the features with the run's own gene table and with the
 // fixture's expected STARsolo output, which was counted on the GTF without the biotype filter.
+// A run without the filter gives that expected output file by file.
 // pipeline_info/ holds the collated versions.yml content. No output tree is snapshotted.
 nextflow_pipeline {
 
@@ -58,6 +59,34 @@ nextflow_pipeline {
                 { samples.each { sample -> assert !dirs[sample].list().any { n -> n.endsWith('.bam') || n.endsWith('.sam') } } },
                 { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('starsolo: 2.7.11b') }
+            )
+        }
+    }
+
+    // Both runs count on the same genes here, so any difference is one of STAR's options
+    test("--skip_gtf_filter: Solo.out equals the fixture's expected output, file by file") {
+        when {
+            params {
+                outdir               = "$outputDir"
+                input                = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
+                skip_kraken          = true
+                skip_gtf_filter      = true
+                save_align_intermeds = true
+            }
+        }
+        then {
+            def outdir = new File(params.outdir)
+            assert workflow.success
+            assertAll(
+                { assert !workflow.trace.tasks().any { t -> t.name.contains(':GTF_FILTER') } },
+                // The same files with the same bytes, the gzipped ones unpacked. Nothing is left out:
+                // no file of Solo.out holds a time or a path.
+                { samples.each { sample ->
+                    def expected = SoloOutput.checksums(FixtureTables.path("expected/${sample}/Solo.out", 'pbmc_tiny'))
+                    assert expected.size() == 31
+                    assert SoloOutput.checksums(new File(outdir, "align_matrices/${sample}.Solo.out")) == expected
+                } },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
             )
         }
     }
