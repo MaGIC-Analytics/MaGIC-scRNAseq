@@ -1,0 +1,36 @@
+// A task that fails while a task of another capture runs, without stub: the run ends on that one error
+// and the other one finishes, so that its results are there for a -resume. The order of events is
+// held by tests/failed_capture.config, whatever images are local. The captures are synthetic
+// deliveries of 12 cells. pipeline_info/ gets no versions.yml content in such a run.
+nextflow_pipeline {
+
+    name "Test a failed task beside a running one"
+    script "../main.nf"
+    config "./failed_capture.config"
+    tag "pipeline"
+    tag "failed_capture"
+
+    test("the task of the other capture finishes, and the one error is the one the user sees") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('input_matrices/10x_mtx.csv', outputDir)
+            }
+        }
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n')
+            def tasks = QcBundle.rows("${metaDir}/trace.csv").collectEntries { row -> [ (row.name.tokenize(':')[-1]): row ] }
+            assert workflow.failed
+            assertAll(
+                { assert tasks['AMBIENT_SKIPPED (PRJ042_S03)'].status == 'FAILED' && tasks['AMBIENT_SKIPPED (PRJ042_S03)'].exit == '65' },
+                { assert tasks['MAGIC_DOUBLETS_PY (PRJ042_S02)'].status == 'COMPLETED' },
+                { assert !tasks.any { _name, row -> row.status == 'ABORTED' } },
+                { assert text.count('Error executing process >') == 1 && text.contains("AMBIENT_SKIPPED (PRJ042_S03)'") },
+                { assert !text.contains('has no counterpart') && !text.contains('Join mismatch') },
+                // Nothing goes on after the failure
+                { assert !tasks.any { name, _row -> name.startsWith('SC_SAMPLES') || name.startsWith('MAGIC_SC_QC') } }
+            )
+        }
+    }
+}

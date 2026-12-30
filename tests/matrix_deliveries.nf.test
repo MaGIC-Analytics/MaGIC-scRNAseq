@@ -1,0 +1,183 @@
+// Runs from delivered matrices (--input_matrices), without stub: the synthetic deliveries of
+// magic-testdata/scrnaseq/pipeline/ in every format, the STARsolo output that the fixture pbmc_tiny
+// ships, an empty delivery, and the matrices that a run from FASTQ files has published itself.
+// pipeline_info/ holds the collated versions.yml content. No output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test the runs from delivered matrices"
+    script "../main.nf"
+    tag "pipeline"
+    tag "matrix_deliveries"
+
+    def header = 'sample,format,filtered_matrix,raw_matrix,chemistry'
+    // The columns of a cell table that come from the counts alone
+    def counted = { cells -> cells.collectEntries { cell -> [ (cell.cell_id): [ cell.n_counts, cell.n_genes, cell.pct_counts_mito, cell.pct_counts_ribo, cell.pct_counts_malat1 ] ] } }
+
+    test("every format of the synthetic deliveries; then the same run with every sample dropped") {
+        when {
+            params {
+                outdir               = "$outputDir"
+                input                = null
+                input_matrices       = FixtureTables.write('synthetic_deliveries.csv', [
+                    header,
+                    'PRJ042_S01,10x_h5,matrices/PRJ042_S01.filtered_feature_bc_matrix.h5,matrices/PRJ042_S01.raw_feature_bc_matrix.h5,10x_3p',
+                    'PRJ042_S02,10x_mtx,matrices/PRJ042_S02_filtered_feature_bc_matrix,,',
+                    'PRJ042_S03,10x_mtx,matrices/PRJ042_S03_geo,,',
+                    'PRJ042_S04,h5ad,matrices/PRJ042_S04.h5ad,,',
+                    'PRJ042_S05,counts_tsv,matrices/PRJ042_S05.counts.tsv.gz,,',
+                    'PRJ042_S07,10x_mtx,matrices/PRJ042_S07_mtx_uncompressed,,',
+                    'PRJ042_S08,10x_mtx,matrices/PRJ042_S08_prefixed,,10x_flex',
+                ], outputDir)
+                exogenous_features   = new File('subworkflows/local/prepare_sc_reference/tests/fixtures/exogenous_listed.txt').canonicalPath
+                // 12 cells and 9 genes each
+                min_cells_per_sample = 1
+                qc_min_genes         = 1
+                qc_min_counts        = 1
+                qc_max_mito          = 100
+                qc_max_hb            = 100
+            }
+        }
+        then {
+            assert workflow.success
+            def outdir = new File(params.outdir)
+            def samples = [ 'S01', 'S02', 'S03', 'S04', 'S05', 'S07', 'S08' ].collect { s -> "PRJ042_${s}".toString() }
+            def rows = QcBundle.table(outdir, 'samples')
+            def ambient = QcBundle.table(outdir, 'ambient').collectEntries { row -> [ (row.capture_id): [ row.method, row.skipped, row.skip_reason ] ] }
+
+            // Read before the second run writes into the same work folder
+            def first_cells = QcBundle.cells(workDir, 'PRJ042_S01')
+
+            def dropped_dir = "${outputDir}/../all_dropped".toString()
+            def dropped = NextRun.launch(outputDir, 'all_dropped', [ resume: true, params: [ min_cells_per_sample: 50, outdir: dropped_dir ] ])
+            def failed = QcBundle.rows("${dropped_dir}/pipeline_info/failed_samples.tsv")
+            assertAll(
+                { assert !workflow.trace.tasks().any { t -> t.name =~ /FASTQC|KRAKEN|PREPARE_SC_REFERENCE|STAR_|CELLRANGER/ } },
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info', 'secondary' ] },
+                { assert rows.collect { row -> row.sample } == samples },
+                { assert rows.every { row -> row.status == 'ok' && row.cells_called == '12' && row.cells_kept.toInteger() >= 6 } },
+                { assert QcBundle.table(outdir, 'captures').collect { row -> row.source } == [ '10x_h5', '10x_mtx', '10x_mtx', 'h5ad', 'counts_tsv', '10x_mtx', '10x_mtx' ] },
+                // One capture with a raw matrix, but too few cells for CellBender; Flex by default has
+                // no ambient step, and the others have no raw matrix
+                { assert ambient == samples.collectEntries { s -> [ (s): [ 'none', 'true', 'no_raw_matrix' ] ] } +
+                    [ PRJ042_S01: [ 'cellbender', 'true', 'too_few_called_cells' ], PRJ042_S08: [ 'none', 'true', 'default_skipped_chemistry' ] ] },
+                // The listed exogenous gene (PHG0008) is known without a reference step
+                { assert QcBundle.json(workDir, 'PRJ042_S01.metrics.json').features_is_exogenous == 1 },
+                { assert first_cells.size() == 12 && first_cells.every { cell -> cell.pct_counts_exogenous != '' } },
+                { assert 'too_few_called_cells:PRJ042_S01' in QcBundle.manifest(outdir).warnings },
+                { assert 'ambient_not_run:PRJ042_S02:no_raw_matrix' in QcBundle.manifest(outdir).warnings },
+                { assert 'fewer_than_two_doublet_callers:PRJ042_S02' in QcBundle.manifest(outdir).warnings },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+            // Every sample below the minimum: the run ends cleanly and says so
+            assertAll(
+                { assert dropped.status == 0 },
+                { assert failed.collect { row -> [ row.sample, row.stage, row.reason, row.min_cells_per_sample ] } == samples.collect { s -> [ s, 'qc', 'too_few_cells', '50' ] } },
+                { assert dropped.log.contains('No sample is left after the quality control (7 of 7 dropped)') },
+                { assert QcBundle.manifest(dropped_dir).with { m -> m.status == 'skipped' && m.status_reason == 'too_few_cells' } },
+                { assert QcBundle.rows("${dropped_dir}/multiqc/multiqc_data/multiqc_failed_samples_table.txt").collect { row -> row.Sample } == samples }
+            )
+        }
+    }
+
+    // The empty delivery comes with the raw matrix of a real sample, the normal one without
+    test("a capture without any called cell beside one without a raw matrix") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.write('empty_and_normal.csv', [
+                    header,
+                    "PRJ043_S31,10x_mtx,${FixtureTables.emptyMatrix(outputDir)},${FixtureTables.path('expected/PRJ043_S01/Solo.out/GeneFull_Ex50pAS/raw', 'pbmc_tiny')},10x_3p_v3".toString(),
+                    FixtureTables.matrixRow('PRJ043_S02', false),
+                ], outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            def outdir = new File(params.outdir)
+            def warnings = QcBundle.manifest(outdir).warnings
+            def summary = QcBundle.json(workDir, 'PRJ043_S31.qc_summary.json')
+            assertAll(
+                // The empty capture goes through every step and its sample is dropped
+                { assert summary.status == 'dropped' && summary.status_reason == 'too_few_cells' && 'no_called_cells' in summary.warnings },
+                { assert QcBundle.rows(new File(outdir, 'pipeline_info/failed_samples.tsv')).collect { row -> [ row.sample, row.reason, row.cells_called ] } == [ [ 'PRJ043_S31', 'too_few_cells', '0' ] ] },
+                { assert QcBundle.table(outdir, 'dropped_samples').collect { row -> row.sample } == [ 'PRJ043_S31' ] },
+                { assert 'sample_dropped:PRJ043_S31:too_few_cells' in warnings && 'no_called_cells:PRJ043_S31' in warnings },
+                { assert new File("${metaDir}/nextflow.log").text.contains("Sample 'PRJ043_S31' is dropped from the analysis (too_few_cells): 0 of 0 cells are kept") },
+                { assert QcBundle.rows(new File(outdir, 'multiqc/multiqc_data/multiqc_failed_samples_table.txt')).collect { row -> row.Sample } == [ 'PRJ043_S31' ] },
+                // The other one goes on
+                { assert QcBundle.table(outdir, 'samples').find { row -> row.sample == 'PRJ043_S02' }.with { row -> row.status == 'ok' && row.cells_kept.toInteger() >= 185 } },
+                { assert QcBundle.manifest(outdir).status == 'ok' },
+                // Without a raw matrix: the small summary with exactly these keys, and its reason in the bundle
+                { assert QcBundle.json(workDir, 'PRJ043_S02.ambient_summary.json') == [ capture_id: 'PRJ043_S02', method: 'none', skipped: true, skip_reason: 'no_raw_matrix', warnings: [] ] },
+                { assert QcBundle.table(outdir, 'ambient').collect { row -> [ row.capture_id, row.method, row.skipped, row.skip_reason ] } == [
+                    [ 'PRJ043_S02', 'none', 'true', 'no_raw_matrix' ], [ 'PRJ043_S31', 'cellbender', 'true', 'no_called_cells' ] ] },
+                { assert 'ambient_not_run:PRJ043_S02:no_raw_matrix' in warnings },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+
+    // The fixture's own STARsolo output was counted on the GTF without the biotype filter, so it has
+    // genes that a run from FASTQ files removes: nothing removes them here
+    test("pbmc_tiny/expected: the cells of the truth table, every feature of the delivery kept") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.write('expected.csv', [ header, FixtureTables.matrixRow('PRJ043_S01'), FixtureTables.matrixRow('PRJ043_S02') ], outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            def outdir = new File(params.outdir)
+            assertAll(
+                { [ 'PRJ043_S01', 'PRJ043_S02' ].each { s ->
+                    def metrics = QcBundle.json(workDir, "${s}.metrics.json")
+                    assert QcBundle.cells(workDir, s).collect { cell -> cell.barcode }.sort() == SoloOutput.truth(s, 'cell')
+                    assert QcBundle.ingested(workDir, s).n_vars == '112'
+                    // No gene table in a run from matrices: the flags come from the delivered symbols, so
+                    // the mitochondrial rRNA and tRNA genes that the biotype filter removes count as mitochondrial
+                    assert metrics.gene_table == false && metrics.features_is_mito == 37
+                    assert metrics.features_is_exogenous == 0
+                } },
+                { assert QcBundle.table(outdir, 'samples').every { row -> row.status == 'ok' && row.cells_called == '200' && row.cells_kept.toInteger() >= 185 } },
+                { assert QcBundle.table(outdir, 'ambient').every { row -> row.method == 'cellbender' && row.skipped == 'false' } },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+
+    // The second run is launched in the assertions, on the folder the first one has published
+    test("the matrices a run from FASTQ files publishes give the same cells and counts when delivered") {
+        when {
+            params {
+                outdir               = "$outputDir"
+                input                = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
+                skip_kraken          = true
+                save_align_intermeds = true
+            }
+        }
+        then {
+            assert workflow.success
+            def samples = [ 'PRJ043_S01', 'PRJ043_S02' ]
+            def published = { sample -> new File(params.outdir, "align_matrices/${sample}.Solo.out").path }
+            def second = new File("${outputDir}/../from_matrices").canonicalFile
+            def table = FixtureTables.write('published.csv', [ header ] + samples.collect { s -> FixtureTables.matrixRow(s, true, published(s)) }, outputDir)
+            // A work folder of its own, so that each file is found once
+            def run = NextRun.launch(outputDir, 'from_matrices', [ params: [ input: null, input_matrices: table, outdir: new File(second, 'output').path, save_align_intermeds: false ], work: new File(second, 'work') ])
+            assertAll(
+                { assert run.status == 0 },
+                { samples.each { s -> [ 'filtered', 'unfiltered' ].each { object ->
+                    def here = QcBundle.ingested(workDir, s, object)
+                    def there = QcBundle.ingested(new File(second, 'work'), s, object)
+                    // The same barcodes and the same matrix, gene by gene and cell by cell
+                    [ 'n_obs', 'n_vars', 'sum:raw_counts', 'barcodes_sha256', 'X_sha256' ].each { key -> assert here[key] != null && here[key] == there[key] }
+                } } },
+                { samples.each { s -> assert counted(QcBundle.cells(workDir, s)) == counted(QcBundle.cells(new File(second, 'work'), s)) } },
+                { assert QcBundle.table(new File(second, 'output'), 'captures').collect { row -> row.source }.unique() == [ '10x_mtx' ] },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

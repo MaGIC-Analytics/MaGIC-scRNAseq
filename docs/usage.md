@@ -7,10 +7,18 @@ one AnnData checkpoint (`--input_h5ad`); give exactly one. Every input table is 
 its schema in `assets/`, and the pipeline then runs its start-up checks: a run that cannot
 succeed stops before any task, with one message that lists every problem found.
 
-This version (0.1.0dev) is under construction: no analysis step exists yet. A run from reads
-prepares the reference, runs the read QC and the contaminant screen, aligns with STARsolo when
-`--aligner starsolo` is given, and ends after MultiQC; any other run ends after the start-up
-checks and MultiQC.
+This version (0.1.0dev) is under construction. A run from reads or matrices ends after the quality
+control of each sample, its bundle and MultiQC; a run from an `.h5ad` file ends after the start-up
+checks and MultiQC. From reads, gene-expression libraries of 10x 3' and 5' captures are analysed (Cell
+Ranger or STARsolo).
+
+What the tables below describe and this version cannot analyse yet stops the run at start-up, with a
+message that says "not supported in this version", before any task:
+
+- from reads: `csp`, `hto`, `vdj_t` and `vdj_b` libraries, Flex and Parse captures, pools
+  (`--sample_map`), and a sample on several captures;
+- from matrices: hashed and other pooled deliveries, a filled `adt_matrix`, `hto_matrix`,
+  `assignments` or `vdj_dir`, and the format `parse_dge`.
 
 IDs (`sample`, `pool_id`, `capture`, `subset_id`, `--analysis_id`) match
 `^[A-Za-z0-9_.-]{1,64}$` (a `capture` at most 32 characters, `--analysis_id` at most 40) and
@@ -111,12 +119,19 @@ PRJ042_S04,fastq/PRJ042_S04_c2_S10_L001_R1_001.fastq.gz,fastq/PRJ042_S04_c2_S10_
   `Gene` (exons) and `Velocyto` (spliced, unspliced, ambiguous) beside it, and the cells are
   called with `EmptyDrops_CR`. Barcode correction, UMI counting, read clipping and the
   alignment score follow STAR's settings for agreement with Cell Ranger. **The declared
-  chemistry must be the true one: STARsolo does not detect it, and a run with the whitelist of
-  another chemistry ends normally, with few and false cells.** `Reads With Valid Barcodes` in
-  `Summary.csv` (`--save_align_intermeds`) shows it: nearly all reads of a library match the
-  right whitelist, and only a small share a wrong one (`10x_3p_v2` and `10x_5p_v2` share one
-  list, so it does not tell these two apart). The FASTQ files of one library need different file
+  chemistry must be the true one: STARsolo does not detect it.** A capture in which fewer than
+  half of the reads have a barcode of the whitelist stops the run with a sentence that says so:
+  nearly all reads of a library match the right whitelist, and only a small share a wrong one, or
+  a read 1 that is shorter than barcode and UMI (`10x_3p_v2` and `10x_5p_v2` share one list, so
+  it does not tell these two apart). The FASTQ files of one library need different file
   names, also when they lie in different folders.
+- **Cell Ranger.** Each capture is one `cellranger count` task on all its lanes. A versioned
+  chemistry (`10x_3p_v3`, ...) is forced; `auto`, `10x_3p` and `10x_5p` are left to Cell Ranger's
+  detection. The run fails, with one sentence that names the capture, when the detection
+  contradicts a declared `10x_3p` or `10x_5p`, and when fewer than half of the reads have a valid
+  barcode under a forced chemistry: the input table is then wrong. Cell Ranger's image is not in any registry; it
+  is built from the vendor's release on the machine that runs it
+  (`ghcr.io/magic-analytics/cellranger:11.0.0-1`). Its tasks run without a network.
 - **References.** An unset aligner index is built when `--fasta` and `--gtf` resolve (as
   parameters or from the `--genome` entry). A `--genome` entry gives the STARsolo index in its
   field `starsolo_index`; its `star_index` field (a bulk RNA-seq index on an unfiltered GTF) is
@@ -186,15 +201,65 @@ CSV or TSV, one row per sample or pool.
 - **Parse.** `parse_dge` is one row per biological sample, pointing at that sample's
   `DGE_filtered` folder. A `--sample_map` with `parse_well` rows is refused with
   `--input_matrices`.
+- **Genes.** The features are those of the delivery; no biotype filter is applied to them and no
+  gene table is joined. Mitochondrial, ribosomal and haemoglobin genes are found by their
+  symbols, so a delivery counted on an unfiltered GTF counts its mitochondrial rRNA and tRNA genes
+  as mitochondrial, which a run from FASTQ files has removed. `--exogenous_features` names the
+  exogenous genes.
 - **Hashed pools.** A delivery is hashed when `--sample_map` has `hto` rows for its pool, or its
   `hto_matrix` is filled; it then needs both the `hto` sample map and `assignments`. Hashtags
   are recognised only this way, never by their feature type.
-- No reference is required in this mode; `--gtf` is used when given.
+- No reference is required in this mode.
 
 ```csv
 sample,format,filtered_matrix,assignments,chemistry
 PRJ042_P01,10x_h5,matrices/PRJ042_P01.filtered_feature_bc_matrix.h5,matrices/PRJ042_P01.assignment_confidence_table.csv,10x_3p
 ```
+
+## Ambient RNA, doublets and cell QC
+
+Every capture goes through the same steps, whatever its source.
+
+**Ambient RNA** (`--ambient_method`) gives denoised counts beside the raw ones, which stay as they
+are. A capture without a method goes on with its raw counts, and the bundle says why.
+
+| `--ambient_method` | Capture | Method |
+|---|---|---|
+| `auto` | 10x 3' or 5', `auto` or `unknown` chemistry, with every barcode | CellBender |
+| `auto` | the same without a raw matrix | none (`no_raw_matrix`) |
+| `auto` | 10x Flex | none (`default_skipped_chemistry`) |
+| `auto` | Parse | DecontX |
+| `cellbender`, `soupx` | any with every barcode; without a raw matrix | the method; none (`no_raw_matrix`) |
+| `decontx` | any (without a raw matrix the ambient profile comes from the cells) | DecontX |
+| `none` | any | none (`disabled`) |
+
+A run from FASTQ files has every barcode; a delivery has them when `raw_matrix` is filled. For an
+`h5ad` or `counts_tsv` delivery with a `raw_matrix`, `auto` needs the `chemistry` cell and stops the
+run at start-up when it is `unknown`. A capture that is too poor for the method (too few cells or
+empty droplets, or an estimate that fails) goes on without denoised counts, with a warning in the
+bundle. CellBender keeps the aligner's cells; `--cellbender_use_called_cells false` is not supported
+yet and stops the run.
+
+**Doublets** are called on the raw counts of each capture by scDblFinder, DoubletDetection and SOLO
+(Scrublet with `--use_gpu false` and for captures of fewer than 1,000 cells). A cell that at least two
+of the three call is a consensus doublet: removed with `--doublet_action filter` (the default), kept
+and marked with `flag`.
+
+**Cell QC** fails a cell outside `--qc_nmads` median absolute deviations of its sample (counts, genes,
+mitochondrial share) or outside a hard limit. The hard limits come from the preset of
+`--assay_type`, and each can be replaced by its parameter, for every sample of the run:
+
+| Parameter | `scrna` | `snrna` |
+|---|---|---|
+| `--qc_min_counts` | 500 | 500 |
+| `--qc_min_genes` | 200 | 200 |
+| `--qc_max_mito` | 20% | 2% |
+| `--qc_max_ribo` | none | 2% |
+| `--qc_max_hb` | 5% | 2% |
+
+A sample that keeps fewer than `--min_cells_per_sample` cells (50; at least 1) is dropped: it is listed in
+`pipeline_info/failed_samples.tsv`, in MultiQC and in the bundle, and the run goes on with the others.
+When every sample is dropped the run still ends normally, and its log says so.
 
 ## A checkpoint (`--input_h5ad`)
 
@@ -273,8 +338,9 @@ nf-test test --profile +docker --ci
 ```
 
 The test profile (`-profile test`) reads a tiny set of real 10x 3' v3 reads from MaGIC-TestData
-(`scrnaseq/pbmc_tiny/`) through `MAGIC_TESTDATA_BASE` (a checkout of that repository) and aligns
-them with STARsolo. The fixture tables hold paths relative to their own folder, and a relative
+(`scrnaseq/pbmc_tiny/`) through `MAGIC_TESTDATA_BASE` (a checkout of that repository), aligns
+them with STARsolo and takes the cells to the QC bundle, on the CPU. Its QC limits, the length of the CellBender
+training and the droplet numbers are for this data only (`conf/test.config` says why). The fixture tables hold paths relative to their own folder, and a relative
 path in a samplesheet is resolved against the folder the run is launched from. The pipeline tests
 therefore pass a copy of each table with its paths resolved. A plain
 `nextflow run ... -profile test` passes the start-up checks when it is launched from a folder

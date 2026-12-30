@@ -383,7 +383,7 @@
                 "cellbender_use_called_cells": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Keep only the barcodes the aligner called as cells after CellBender (conservative cell calling).",
+                    "description": "Keep only the barcodes the aligner called as cells after CellBender (conservative cell calling). false is not supported yet and stops the run at start-up.",
                     "fa_icon": "fas fa-check"
                 },
                 "adt_isotype_pattern": {
@@ -419,16 +419,14 @@
                 },
                 "qc_min_genes": {
                     "type": "integer",
-                    "default": 200,
                     "minimum": 0,
-                    "description": "Minimum genes detected per cell.",
+                    "description": "Minimum genes detected per cell; empty means the assay preset (200 for scrna and snrna).",
                     "fa_icon": "fas fa-sliders-h"
                 },
                 "qc_min_counts": {
                     "type": "integer",
-                    "default": 500,
                     "minimum": 0,
-                    "description": "Minimum UMI counts per cell.",
+                    "description": "Minimum UMI counts per cell; empty means the assay preset (500 for scrna and snrna).",
                     "fa_icon": "fas fa-sliders-h"
                 },
                 "qc_max_mito": {
@@ -455,7 +453,7 @@
                 "min_cells_per_sample": {
                     "type": "integer",
                     "default": 50,
-                    "minimum": 0,
+                    "minimum": 1,
                     "description": "Samples with fewer cells left after QC are dropped from the cohort and listed as failed.",
                     "fa_icon": "fas fa-users"
                 },

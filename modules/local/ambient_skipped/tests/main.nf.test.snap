@@ -1,0 +1,68 @@
+{
+    "a capture without a raw matrix - stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "PRJ043_S01"
+                        },
+                        "PRJ043_S01.ambient_summary.json:md5,1e3a161e7cccf65ee154dcfe12fa2a1e"
+                    ]
+                ],
+                "1": [
+                    "versions.yml:md5,fb970026e08513a331a85ce23ba44559"
+                ],
+                "summary": [
+                    [
+                        {
+                            "id": "PRJ043_S01"
+                        },
+                        "PRJ043_S01.ambient_summary.json:md5,1e3a161e7cccf65ee154dcfe12fa2a1e"
+                    ]
+                ],
+                "versions": [
+                    "versions.yml:md5,fb970026e08513a331a85ce23ba44559"
+                ]
+            }
+        ],
+        "timestamp": "2026-12-29T17:36:50.462545053",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    },
+    "a capture without a raw matrix - exactly the five keys": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "PRJ043_S01"
+                        },
+                        "PRJ043_S01.ambient_summary.json:md5,1e3a161e7cccf65ee154dcfe12fa2a1e"
+                    ]
+                ],
+                "1": [
+                    "versions.yml:md5,fb970026e08513a331a85ce23ba44559"
+                ],
+                "summary": [
+                    [
+                        {
+                            "id": "PRJ043_S01"
+                        },
+                        "PRJ043_S01.ambient_summary.json:md5,1e3a161e7cccf65ee154dcfe12fa2a1e"
+                    ]
+                ],
+                "versions": [
+                    "versions.yml:md5,fb970026e08513a331a85ce23ba44559"
+                ]
+            }
+        ],
+        "timestamp": "2026-12-29T17:36:47.530394337",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.5"
+        }
+    }
+}

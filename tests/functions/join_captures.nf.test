@@ -1,0 +1,114 @@
+// joinCaptures() and joinOptional() in a run without a failed task: an item without its counterpart
+// stops the run after a wait of ten seconds, as does a meta map that has changed; nothing waits when
+// every item has its counterpart, and a key that comes twice stops the run at once.
+// tests/failed_capture.nf.test has the case of a failed task.
+nextflow_workflow {
+
+    name "Test the joins of captures"
+    script "./join_captures.nf"
+    workflow "JOIN_CAPTURES"
+    tag "functions"
+    tag "join_captures"
+
+    def failure = { wf -> (wf.stdout + wf.stderr).join('\n') }
+    // Seconds from the start of the workflow's execution to the end of the run's log
+    def seconds = { Object meta_dir ->
+        def lines = new File("${meta_dir}/nextflow.log").readLines().findAll { line -> line =~ /^[A-Z][a-z]{2}-\d\d \d\d:\d\d:\d\d\.\d{3} / }
+        def at = { line -> java.time.LocalTime.parse(line.substring(7, 19)).toNanoOfDay() / 1e9 }
+        def span = at(lines[-1]) - at(lines.find { line -> line.contains('Session start') })
+        return span < 0 ? span + 86400 : span
+    }
+
+    test("every item has its counterpart, in any order") {
+        when {
+            workflow {
+                """
+                input[0] = [ [ [ id: 'S01', chemistry: 'auto' ], 'a', [] ], [ [ id: 'S02', chemistry: 'auto' ], 'b', [] ] ]
+                input[1] = [ [ [ id: 'S02', chemistry: 'auto' ], 'y' ], [ [ id: 'S01', chemistry: 'auto' ], 'x' ] ]
+                input[2] = false
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.joined.sort { item -> item[0].id } == [ [ [ id: 'S01', chemistry: 'auto' ], 'a', [], 'x' ], [ [ id: 'S02', chemistry: 'auto' ], 'b', [], 'y' ] ]
+            // The wait for a run that is ending is ten seconds long: it did not take place
+            assert workflow.out.waited[0] < 5000
+        }
+    }
+
+    test("a meta map that has changed stops the run") {
+        when {
+            workflow {
+                """
+                input[0] = [ [ [ id: 'S01', chemistry: 'auto' ], 'a' ] ]
+                input[1] = [ [ [ id: 'S01', chemistry: '10x_3p' ], 'x' ] ]
+                input[2] = false
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert failure(workflow).contains("'S01' has no counterpart in a join of two steps' results")
+            // The measure of the other tests: here the wait took place
+            assert seconds(metaDir) >= 10
+        }
+    }
+
+    test("optional: [] for an item without one") {
+        when {
+            workflow {
+                """
+                input[0] = [ [ [ id: 'S01' ], 'a' ], [ [ id: 'S02' ], 'b' ] ]
+                input[1] = [ [ [ id: 'S02' ], 'y' ] ]
+                input[2] = true
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.joined.sort { item -> item[0].id } == [ [ [ id: 'S01' ], 'a', [] ], [ [ id: 'S02' ], 'b', 'y' ] ]
+            // A missing optional item is no mismatch either
+            assert workflow.out.waited[0] < 5000
+        }
+    }
+
+    test("optional: an item of the second channel that belongs to none stops the run") {
+        when {
+            workflow {
+                """
+                input[0] = [ [ [ id: 'S01' ], 'a' ] ]
+                input[1] = [ [ [ id: 'S09' ], 'y' ] ]
+                input[2] = true
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert failure(workflow).contains("'S09' has no counterpart in a join of two steps' results")
+        }
+    }
+
+    [ [ 'joinCaptures', false ], [ 'joinOptional', true ] ].each { name, optional ->
+        [ [ 'the first', "[ [ [ id: 'S01' ], 'a' ], [ [ id: 'S01' ], 'b' ] ]", "[ [ [ id: 'S01' ], 'x' ] ]" ],
+          [ 'the second', "[ [ [ id: 'S01' ], 'a' ] ]", "[ [ [ id: 'S01' ], 'x' ], [ [ id: 'S01' ], 'y' ] ]" ] ].each { which, left, right ->
+            test("${name}: a key that comes twice in ${which} channel stops the run at once") {
+                when {
+                    workflow {
+                        """
+                        input[0] = ${left}
+                        input[1] = ${right}
+                        input[2] = ${optional}
+                        """
+                    }
+                }
+                then {
+                    assert workflow.failed
+                    assert failure(workflow).toLowerCase().contains('duplicate')
+                    assert !failure(workflow).contains('has no counterpart')
+                    assert seconds(metaDir) < 8
+                }
+            }
+        }
+    }
+}

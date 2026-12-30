@@ -1,0 +1,43 @@
+// A capture whose ambient step gives no denoised counts, beside one that gets them, without stub: it
+// goes on with its raw counts, and the reason is among the warnings of the QC bundle. The raw matrix
+// of the first one is its matrix of called cells, so it has no empty droplet. pipeline_info/ holds
+// the collated versions.yml content. No output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test a capture without denoised counts"
+    script "../main.nf"
+    config "./no_empty_droplets.config"
+    tag "pipeline"
+    tag "no_carrier"
+
+    test("insufficient_empty_droplets - the sample goes on with its raw counts") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.write('no_droplets.csv', [
+                    'sample,format,filtered_matrix,raw_matrix,chemistry',
+                    FixtureTables.matrixRow('PRJ043_S01').with { row -> row.replace('/raw,', '/filtered,') },
+                    FixtureTables.matrixRow('PRJ043_S02'),
+                ], outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            def outdir = new File(params.outdir)
+            def ambient = QcBundle.table(outdir, 'ambient').collectEntries { row -> [ (row.capture_id): row ] }
+            def samples = QcBundle.table(outdir, 'samples').collectEntries { row -> [ (row.sample): row ] }
+            assertAll(
+                { assert QcBundle.found(workDir, 'PRJ043_S01.denoised.h5ad') == [] && QcBundle.found(workDir, 'PRJ043_S02.denoised.h5ad').size() == 1 },
+                { assert ambient.PRJ043_S01.with { row -> [ row.method, row.skipped, row.skip_reason, row.fraction_removed ] } == [ 'cellbender', 'true', 'insufficient_empty_droplets', '' ] },
+                { assert ambient.PRJ043_S02.skipped == 'false' && ambient.PRJ043_S02.fraction_removed.toDouble() > 0 },
+                { assert 'insufficient_empty_droplets:PRJ043_S01' in QcBundle.manifest(outdir).warnings },
+                { assert !QcBundle.manifest(outdir).warnings.any { code -> code.startsWith('insufficient_empty_droplets:PRJ043_S02') } },
+                { assert samples.every { _sample, row -> row.status == 'ok' && row.cells_called == '200' && row.cells_kept.toInteger() >= 185 } },
+                { assert QcBundle.cells(workDir, 'PRJ043_S01').every { cell -> cell.n_counts_denoised == '' && cell.n_counts.toInteger() > 0 } },
+                { assert QcBundle.cells(workDir, 'PRJ043_S02').every { cell -> cell.n_counts_denoised != '' } },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

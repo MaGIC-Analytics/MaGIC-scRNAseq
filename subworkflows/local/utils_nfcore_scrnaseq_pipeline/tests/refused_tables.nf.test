@@ -1,0 +1,161 @@
+// The start-up normalisation on the fixture tables that are refused as not supported in this version:
+// the captures, their capture_meta, libraries and lanes are those the fixture README gives, and the
+// refusal is the only problem. Tables are copies with resolved paths (tests/lib/FixtureTables.groovy).
+nextflow_workflow {
+
+    name "Test the start-up normalisation of refused tables"
+    script "./refused_tables.nf"
+    workflow "REFUSED_TABLES"
+    tag "subworkflows"
+    tag "pipeline_initialisation"
+
+    test("suffix_auto.csv - one capture PRJ042_S03 with gex, csp, vdj_t and vdj_b") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/suffix_auto.csv', outputDir)
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+            workflow {
+                """
+                input[0] = params
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.errors.size() == workflow.out.captures.size() && workflow.out.errors.every { problem -> problem.endsWith('not supported in this version') }
+            def captures = workflow.out.captures
+            assert captures.size() == 1
+            assert captures[0][0] == [ id: 'PRJ042_S03', chemistry: 'auto', aligner: 'cellranger', pool_type: 'none' ]
+            assert captures[0][1].collect { lib -> [ lib.sample, lib.modality ] } ==
+                [ [ 'PRJ042_S03', 'gex' ], [ 'PRJ042_S03', 'csp' ], [ 'PRJ042_S03', 'vdj_t' ], [ 'PRJ042_S03', 'vdj_b' ] ]
+            // --feature_ref attaches to the csp library only
+            assert captures[0][1].collect { lib -> lib.feature_ref ? new File(lib.feature_ref.toString()).name : null } ==
+                [ null, 'feature_reference.csv', null, null ]
+        }
+    }
+
+    test("two_captures.csv - captures PRJ042_S04__c1 (two lanes) and PRJ042_S04__c2 (one lane)") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/two_captures.csv', outputDir)
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+            workflow {
+                """
+                input[0] = params
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.errors.size() == workflow.out.captures.size() && workflow.out.errors.every { problem -> problem.endsWith('not supported in this version') }
+            def captures = workflow.out.captures
+            assert captures.collect { item -> [ item[0].id, item[1][0].sample, item[1][0].lanes.size() ] } ==
+                [ [ 'PRJ042_S04__c1', 'PRJ042_S04', 2 ], [ 'PRJ042_S04__c2', 'PRJ042_S04', 1 ] ]
+        }
+    }
+
+    test("hto_pool.csv - pool PRJ042_P01, gex and hto, pool_type hto") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/hto_pool.csv', outputDir)
+                sample_map         = FixtureTables.path('design/sample_map_hto.csv')
+                metadata           = FixtureTables.path('design/metadata_hto_pool.csv')
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+            workflow {
+                """
+                input[0] = params
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.errors.size() == workflow.out.captures.size() && workflow.out.errors.every { problem -> problem.endsWith('not supported in this version') }
+            def captures = workflow.out.captures
+            assert captures.collect { item -> item[0] } == [ [ id: 'PRJ042_P01', chemistry: 'auto', aligner: 'cellranger', pool_type: 'hto' ] ]
+            assert captures[0][1].collect { lib -> lib.modality } == [ 'gex', 'hto' ]
+        }
+    }
+
+    test("flex_pool.csv - pool PRJ042_P02, 10x_flex, pool_type flex_probe") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/flex_pool.csv', outputDir)
+                flex_probe_set     = FixtureTables.path('reference/custom_probes.csv')
+                sample_map         = FixtureTables.path('design/sample_map_flex.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+            workflow {
+                """
+                input[0] = params
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.errors.size() == workflow.out.captures.size() && workflow.out.errors.every { problem -> problem.endsWith('not supported in this version') }
+            assert workflow.out.captures.collect { item -> item[0] } == [ [ id: 'PRJ042_P02', chemistry: '10x_flex', aligner: 'cellranger', pool_type: 'flex_probe' ] ]
+        }
+    }
+
+    test("parse_v3.csv - pool PRJ042_P03 on split-pipe, pool_type parse_well") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/parse_v3.csv', outputDir)
+                parse_kit          = 'WT_mini'
+                sample_map         = FixtureTables.path('design/sample_map_parse.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+            workflow {
+                """
+                input[0] = params
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.errors.size() == workflow.out.captures.size() && workflow.out.errors.every { problem -> problem.endsWith('not supported in this version') }
+            assert workflow.out.captures.collect { item -> item[0] } == [ [ id: 'PRJ042_P03', chemistry: 'parse_v3', aligner: 'splitpipe', pool_type: 'parse_well' ] ]
+            assert workflow.out.captures[0][1].collect { lib -> lib.modality } == [ 'parse_wt' ]
+        }
+    }
+
+    test("feature_ref_override.csv - the csp library keeps its own feature reference") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/feature_ref_override.csv', outputDir)
+                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
+                aligner            = 'auto'
+                starsolo_whitelist = null
+            }
+            workflow {
+                """
+                input[0] = params
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.errors.size() == workflow.out.captures.size() && workflow.out.errors.every { problem -> problem.endsWith('not supported in this version') }
+            def libs = workflow.out.captures[0][1]
+            assert workflow.out.captures.collect { item -> item[0].id } == [ 'PRJ042_S05' ]
+            assert libs.collect { lib -> [ lib.modality, lib.lanes.size(), lib.feature_ref ? new File(lib.feature_ref.toString()).name : null ] } ==
+                [ [ 'gex', 1, null ], [ 'csp', 2, 'feature_reference_override.csv' ] ]
+        }
+    }
+}

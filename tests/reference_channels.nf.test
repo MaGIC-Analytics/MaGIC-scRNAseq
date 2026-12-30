@@ -28,6 +28,7 @@ nextflow_workflow {
                 input[7] = null
                 input[8] = null
                 input[9] = params.outdir
+                input[10] = [ id: 'magic_scrnaseq', species: 'human', ambient_method: 'auto', create_bam: false ]
                 """
             }
         }
@@ -37,6 +38,8 @@ nextflow_workflow {
                 { assert workflow.out.genes == [ [] ] },
                 { assert workflow.out.exogenous_features == [ [] ] },
                 { assert !workflow.trace.tasks().any { t -> t.name.contains('PREPARE_SC_REFERENCE') } },
+                // No sample, so no bundle
+                { assert !workflow.trace.tasks().any { t -> t.name.contains('SC_QCBUNDLE') } },
                 { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
             )
         }

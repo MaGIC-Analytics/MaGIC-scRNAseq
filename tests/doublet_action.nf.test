@@ -1,0 +1,65 @@
+// --doublet_action and a changed QC limit on a capture with doublets, a delivered count table of
+// synthetic cells (tests/lib/SyntheticCapture.groovy), without stub. The further runs of each test
+// resume the first one, so what they run again is asserted too. pipeline_info/ holds the collated
+// versions.yml content. No output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test the consensus doublets in the cell QC"
+    script "../main.nf"
+    tag "pipeline"
+    tag "doublet_action"
+
+    test("filter and flag differ in the consensus doublets only; a changed limit runs the cell QC again") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.write('synthetic.csv', [
+                    'sample,format,filtered_matrix,chemistry',
+                    "PRJ043_S21,counts_tsv,${SyntheticCapture.write("${outputDir}/../tables/PRJ043_S21.counts.tsv")},10x_3p".toString(),
+                ], outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            def kept = { cells -> cells.findAll { cell -> cell.keep == 'true' }.collect { cell -> cell.cell_id } as Set }
+            def cells = QcBundle.cells(workDir, 'PRJ043_S21')
+            def consensus = cells.findAll { cell -> cell.doublet_consensus == 'true' }
+            def passing = cells.findAll { cell -> cell.qc_pass == 'true' }
+
+            // The same run with --doublet_action flag: only the cell QC and what follows it runs again
+            def flag = NextRun.launch(outputDir, 'flag', [ resume: true, params: [ doublet_action: 'flag', outdir: "${outputDir}/../flag".toString() ] ])
+            def flag_cells = flag.tasks.find { task -> task.name.contains(':MAGIC_SC_QC ') }
+            def flagged = QcBundle.table("${outputDir}/../flag", 'samples')[0]
+
+            // A higher floor of counts: the same tasks run again, and nothing before them
+            def floor = NextRun.launch(outputDir, 'floor', [ resume: true, params: [ qc_min_counts: 700, outdir: "${outputDir}/../floor".toString() ] ])
+            def thresholds = QcBundle.table("${outputDir}/../floor", 'thresholds')
+
+            assertAll(
+                { assert cells.size() == 330 },
+                // Enough doublets to tell the two runs apart, and nearly all of them made as doublets
+                { assert consensus.size() >= 10 },
+                { assert consensus.count { cell -> cell.barcode.startsWith('DOUBLET') } >= 0.8 * consensus.size() },
+                { assert consensus.every { cell -> cell.doublet_votes.toInteger() >= 2 } && cells.findAll { cell -> !(cell in consensus) }.every { cell -> cell.doublet_votes.toInteger() < 2 } },
+                { assert passing.any { cell -> cell.doublet_consensus == 'true' } },
+                // filter: every cell that passes the gates, without the consensus doublets
+                { assert kept(cells) == passing.findAll { cell -> cell.doublet_consensus == 'false' }.collect { cell -> cell.cell_id } as Set },
+                // flag: every cell that passes the gates
+                { assert flag.status == 0 && flag_cells.status == 'COMPLETED' },
+                { assert flagged.cells_kept == passing.size().toString() && flagged.cells_qc_pass == passing.size().toString() },
+                { assert flagged.consensus_doublets == consensus.size().toString() },
+                { assert QcBundle.manifest("${outputDir}/../flag").params.doublet_action == 'flag' },
+                { assert floor.status == 0 },
+                { [ flag, floor ].each { run ->
+                    assert NextRun.processes(run, 'COMPLETED') == [ 'MAGIC_SC_QC', 'MULTIQC', 'SC_QCBUNDLE' ]
+                    assert NextRun.processes(run, 'CACHED') == [ 'AMBIENT_SKIPPED', 'MAGIC_DOUBLETS_PY', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'SC_DOUBLETVOTE', 'SC_SAMPLES' ]
+                } },
+                // A limit that is given is an option, one that is not comes from the preset
+                { assert thresholds.find { row -> row.gate == 'low_counts' }.with { row -> row.hard == '700' && row.hard_from == 'option' } },
+                { assert thresholds.find { row -> row.gate == 'high_hb' }.with { row -> row.hard == '5' && row.hard_from == 'preset' } },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

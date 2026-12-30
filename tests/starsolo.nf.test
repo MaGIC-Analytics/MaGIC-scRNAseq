@@ -57,7 +57,7 @@ nextflow_pipeline {
                 { assert star.PRJ043_S01.total_reads as double == 64256 + 63805 && star.PRJ043_S02.total_reads as double == 65764 + 64785 },
                 // No BAM exists in the task folder, and nothing is published
                 { samples.each { sample -> assert !dirs[sample].list().any { n -> n.endsWith('.bam') || n.endsWith('.sam') } } },
-                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info', 'secondary' ] },
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('starsolo: 2.7.11b') }
             )
         }
@@ -113,7 +113,7 @@ nextflow_pipeline {
                 .collectEntries { line -> [ ((line =~ /gene_id "([^"]+)"/)[0][1]): (line =~ /gene_type "([^"]+)"/)[0][1] ] }
             assert workflow.success
             assertAll(
-                { assert outdir.list().sort() == [ 'align_matrices', 'alignments', 'multiqc', 'pipeline_info', 'reference' ] },
+                { assert outdir.list().sort() == [ 'align_matrices', 'alignments', 'multiqc', 'pipeline_info', 'reference', 'secondary' ] },
                 // --save_bam: the BAM of each capture and nothing else
                 { assert new File(outdir, 'alignments').list().sort() == samples.collect { s -> "${s}.Aligned.sortedByCoord.out.bam".toString() } },
                 { samples.each { s -> assert new File(outdir, "alignments/${s}.Aligned.sortedByCoord.out.bam").length() > 1000000 } },

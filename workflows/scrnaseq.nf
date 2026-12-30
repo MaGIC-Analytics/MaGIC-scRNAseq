@@ -3,18 +3,29 @@
     IMPORT MODULES / SUBWORKFLOWS / FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
-include { FASTQC                    } from '../modules/nf-core/fastqc/main'
-include { MULTIQC                   } from '../modules/nf-core/multiqc/main'
-include { UNTAR as UNTAR_KRAKEN_DB  } from '../modules/nf-core/untar/main'
-include { CONTAMINANT_SCREEN        } from '../subworkflows/local/contaminant_screen'
-include { DEMUX_OR_MERGE_SAMPLES    } from '../subworkflows/local/demux_or_merge_samples'
-include { PREPARE_SC_REFERENCE      } from '../subworkflows/local/prepare_sc_reference'
-include { QUANTIFY_STARSOLO         } from '../subworkflows/local/quantify_starsolo'
-include { captureLibraries          } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
-include { fastqcSampleNames         } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
-include { paramsSummaryMap          } from 'plugin/nf-schema'
-include { paramsSummaryMultiqc      } from '../subworkflows/nf-core/utils_nfcore_pipeline'
-include { softwareVersionsToYAML    } from '../subworkflows/nf-core/utils_nfcore_pipeline'
+include { CELLRANGER_COUNT                   } from '../modules/magic/cellranger/count/main'
+include { FASTQC                             } from '../modules/nf-core/fastqc/main'
+include { MULTIQC                            } from '../modules/nf-core/multiqc/main'
+include { SC_INGEST as MAGIC_INGEST_MATRICES } from '../modules/magic/sc/ingest/main'
+include { SC_QC as MAGIC_SC_QC               } from '../modules/magic/sc/qc/main'
+include { SC_QCBUNDLE                        } from '../modules/magic/sc/qcbundle/main'
+include { UNTAR as UNTAR_KRAKEN_DB           } from '../modules/nf-core/untar/main'
+include { CALL_DOUBLETS                      } from '../subworkflows/local/call_doublets'
+include { CONTAMINANT_SCREEN                 } from '../subworkflows/local/contaminant_screen'
+include { DEMUX_OR_MERGE_SAMPLES             } from '../subworkflows/local/demux_or_merge_samples'
+include { PREPARE_SC_REFERENCE               } from '../subworkflows/local/prepare_sc_reference'
+include { QUANTIFY_STARSOLO                  } from '../subworkflows/local/quantify_starsolo'
+include { REMOVE_AMBIENT                     } from '../subworkflows/local/remove_ambient'
+include { captureLibraries                   } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { cellrangerLanes                    } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { cellrangerTable                    } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { fastqcSampleNames                  } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { joinCaptures                       } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { matrixSource                       } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { readJson                           } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { paramsSummaryMap                   } from 'plugin/nf-schema'
+include { paramsSummaryMultiqc               } from '../subworkflows/nf-core/utils_nfcore_pipeline'
+include { softwareVersionsToYAML             } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -40,23 +51,30 @@ workflow SCRNASEQ {
     multiqc_config
     multiqc_logo
     outdir
+    analysis       // map: id (the analysis ID), species, ambient_method (text), create_bam (boolean: Cell Ranger writes a BAM)
 
     main:
 
     def ch_versions = channel.empty()
     def ch_multiqc_files = channel.empty()
 
-    log.info "magic/scrnaseq ${workflow.manifest.version}: no analysis step exists in this version yet, so the run ends after the start-up checks, the reference preparation, read QC, contaminant screen and STARsolo alignment (--aligner starsolo) of a run from FASTQ files, and MultiQC."
+    log.info "magic/scrnaseq ${workflow.manifest.version}: a run from FASTQ files or matrices ends after the quality control of each sample, its bundle and MultiQC; integration, annotation and the steps after them do not exist in this version yet, so a run from an .h5ad file ends after the start-up checks and MultiQC."
 
     // ======================================================================== ENTRY A: FASTQ
-    // Reference preparation, read QC, the contaminant screen and quantification (Cell Ranger,
-    // STARsolo, split-pipe) take ch_captures and fill the per-capture channels below.
-    // The gene table and the exogenous features: value channels holding [] in runs without a
-    // reference preparation (from matrices or an .h5ad file), so an optional input never waits
+    // Reference preparation, read QC, the contaminant screen and quantification (Cell Ranger or
+    // STARsolo) take ch_captures and fill the per-capture channels below.
+    // The gene table and the exogenous features: value channels, so an optional input never waits.
+    // A run without a reference preparation (from matrices or an .h5ad file) has no gene table, and
+    // of the exogenous features the list that is given (--exogenous_features), if any
     def ch_reference_genes     = channel.value([]) // value: genes.tsv or []
-    def ch_exogenous_features  = channel.value([]) // value: exogenous_features.txt or []
+    def ch_exogenous_features  = channel.value(references.exogenous_features ? file(references.exogenous_features, checkIfExists: true) : []) // value: exogenous_features.txt or []
     def ch_fastqc_names        = channel.value([]) // value: MultiQC sample names of the FastQC reports, or []
     def ch_starsolo            = channel.empty()   // [ capture_meta, <id>.Solo.out, <id>.Log.final.out ]
+    def ch_web_summary         = channel.empty()   // [ capture_meta, [ html, ... ] ]   Cell Ranger only
+    // What the ingestion takes: [ capture_meta, source, matrix, raw matrix | [], velocity matrix | [], metrics.json | [] ]
+    def ch_sources             = channel.empty()
+    // The canonical samples a capture holds: [ capture_meta, [ sample, ... ] ]
+    def ch_capture_samples     = channel.empty()
     if (fastq_mode) {
         // The aligners of the run decide which indices are built
         def ch_aligners = ch_captures
@@ -115,6 +133,36 @@ workflow SCRNASEQ {
                 .mix(CONTAMINANT_SCREEN.out.screen_mqc)
         }
 
+        ch_capture_samples = ch_captures
+            .map { capture_meta, libraries -> [ capture_meta, libraries.collect { library -> library.sample }.unique() ] }
+
+        // Cell Ranger: one task per capture, its lanes linked under the names Cell Ranger expects
+        CELLRANGER_COUNT(
+            ch_captures
+                .filter { capture_meta, _libraries -> capture_meta.aligner == 'cellranger' }
+                .map { capture_meta, libraries -> [ capture_meta ] + cellrangerLanes(libraries) + [ [], [] ] },
+            PREPARE_SC_REFERENCE.out.cellranger_index,
+            [],  // Flex probe set
+            [],  // V(D)J reference
+            analysis.create_bam
+        )
+        ch_web_summary = CELLRANGER_COUNT.out.web_summary
+        // MultiQC does not read the files of this Cell Ranger version, so it gets a table of the figures
+        ch_multiqc_files = ch_multiqc_files.mix(
+            CELLRANGER_COUNT.out.metrics
+                .map { _capture_meta, metrics -> readJson(metrics) }
+                .toSortedList { a, b -> a.capture_id <=> b.capture_id }
+                .filter { figures -> figures }
+                .map { figures -> cellrangerTable(figures) }
+                .collectFile(name: 'cellranger_metrics.tsv')
+        )
+        ch_sources = ch_sources.mix(
+            CELLRANGER_COUNT.out.filtered_h5
+                .join(CELLRANGER_COUNT.out.raw_h5, failOnMismatch: true, failOnDuplicate: true)
+                .join(CELLRANGER_COUNT.out.metrics, failOnMismatch: true, failOnDuplicate: true)
+                .map { capture_meta, filtered, raw, metrics -> [ capture_meta, 'cellranger', filtered, raw, [], metrics ] }
+        )
+
         // STARsolo, for the captures whose aligner it is: such a capture holds one library, its
         // gene-expression library (the start-up checks refuse any other)
         def ch_starsolo_reads = ch_captures
@@ -127,41 +175,99 @@ workflow SCRNASEQ {
         ch_multiqc_files = ch_multiqc_files.mix(ch_starsolo.map { _capture_meta, _solo, log_final -> log_final })
     }
 
-    // The matrices of each aligner become the pipeline's objects HERE: the ingestion module takes
-    // ch_starsolo (with ch_reference_genes and ch_exogenous_features) and fills ch_from_fastq.
-    // Until it exists no capture of a FASTQ run goes further.
-    def ch_from_fastq = ch_captures.filter { _item -> false }
-
     // ===================================================================== ENTRY B: MATRICES
-    // Matrix ingestion takes ch_matrices and fills the per-capture channels below.
-    def ch_from_matrices = ch_matrices.filter { _item -> false }
+    // One capture per row, its ID the sample; the format of the row is the source of the ingestion
+    ch_capture_samples = ch_capture_samples.mix(ch_matrices.map { capture_meta, _row -> [ capture_meta, [ capture_meta.id ] ] })
+    ch_sources = ch_sources
+        .mix(ch_starsolo.map { capture_meta, solo, _log_final -> [ capture_meta, 'starsolo', solo, [], [], [] ] })
+        .mix(ch_matrices.map { capture_meta, row -> [ capture_meta ] + matrixSource(row) + [ [] ] })
 
     // =========================================================== PER-CAPTURE CHANNELS
-    // The same from every source; items appear only where the source has them.
-    def ch_counts      = ch_from_fastq.mix(ch_from_matrices) // [ capture_meta, filtered.h5ad, unfiltered.h5ad | [] ]
+    // Every source gives the same objects. Its name and the species reach the module's ext.args as
+    // the key 'ingest' of the task's meta map; the emitted maps are the capture_meta as given.
+    MAGIC_INGEST_MATRICES(
+        ch_sources.map { capture_meta, source, matrix, raw_matrix, velocity_matrix, metrics ->
+            [ capture_meta + [ ingest: [ source: source, species: analysis.species ] ], matrix, raw_matrix, velocity_matrix, metrics ]
+        },
+        ch_reference_genes,
+        ch_exogenous_features,
+        file("${projectDir}/modules/magic/sc/ingest/assets/feature_name_rules.tsv", checkIfExists: true)
+    )
+    // The unfiltered object exists where the source has every barcode
+    def ch_counts = ingested(MAGIC_INGEST_MATRICES.out.filtered)
+        .join(ingested(MAGIC_INGEST_MATRICES.out.unfiltered), remainder: true, failOnDuplicate: true)
+        .map { capture_meta, filtered, unfiltered -> [ capture_meta, filtered, unfiltered ?: [] ] } // [ capture_meta, filtered.h5ad, unfiltered.h5ad | [] ]
+    def ch_metrics     = ingested(MAGIC_INGEST_MATRICES.out.metrics) // [ capture_meta, metrics.json ]
+    // Items appear in these only where the source has them; no source of this version does
     def ch_adt         = channel.empty() // [ capture_meta, adt.filtered.h5ad, adt.unfiltered.h5ad | [] ]
     def ch_assignments = channel.empty() // [ capture_meta, assignments.tsv ]   pools only
     def ch_splice      = channel.empty() // [ capture_meta, splice archive ]    only with --run_velocity
     def ch_vdj         = channel.empty() // [ capture_meta, vdj_dir ]
-    def ch_metrics     = channel.empty() // [ capture_meta, metrics.json ]
-    def ch_web_summary = channel.empty() // [ capture_meta, [ html, ... ] ]   Cell Ranger only
 
     // ======================================================= AMBIENT RNA AND DOUBLETS
-    // Per capture, on the raw counts of ch_counts.
-    def ch_denoised = channel.empty() // [ capture_meta, carrier ]
-    def ch_doublets = channel.empty() // [ capture_meta, doublets.tsv ]
+    // Per capture and side by side: the doublet callers score the raw counts, whatever the ambient
+    // step gives
+    REMOVE_AMBIENT(ch_counts, analysis.ambient_method)
+    CALL_DOUBLETS(ch_counts)
 
     // ===================================================== CAPTURES TO SAMPLES
     DEMUX_OR_MERGE_SAMPLES (
         ch_counts,
-        ch_denoised,
-        ch_doublets,
+        REMOVE_AMBIENT.out.denoised,
+        CALL_DOUBLETS.out.doublets,
         ch_assignments,
-        ch_splice
+        ch_splice,
+        joinCaptures(joinCaptures(joinCaptures(ch_capture_samples, ch_metrics), REMOVE_AMBIENT.out.summaries), CALL_DOUBLETS.out.summaries)
     )
     def ch_samples = DEMUX_OR_MERGE_SAMPLES.out.samples // [ sample_meta, sample.h5ad ]
 
     // ======================================================================== PER-SAMPLE QC
+    MAGIC_SC_QC(ch_samples)
+
+    // A sample with too few cells left is dropped here: it is in the bundle, in
+    // pipeline_info/failed_samples.tsv and in MultiQC, and goes no further. In a stub run every
+    // sample passes.
+    def ch_qc_status = joinCaptures(ch_samples, MAGIC_SC_QC.out.cells.join(MAGIC_SC_QC.out.summary, failOnMismatch: true, failOnDuplicate: true))
+        .branch { sample_meta, sample, cells, summary ->
+            passing: workflow.stubRun || readJson(summary).status == 'ok'
+                return [ sample_meta, sample, cells ]
+            dropped: true
+                return [ sample_meta.id, readJson(summary) ]
+        }
+    ch_qc_status.dropped.subscribe { id, qc ->
+        log.warn("Sample '${id}' is dropped from the analysis (${qc.status_reason}): ${qc.cells.kept} of ${qc.cells.called} cells are kept, and --min_cells_per_sample asks for ${qc.min_cells_per_sample}; it is listed in pipeline_info/failed_samples.tsv")
+    }
+    ch_qc_status.passing
+        .count()
+        .combine(ch_samples.count())
+        .subscribe { passing, all ->
+            if (all > 0 && passing == 0) {
+                log.warn("No sample is left after the quality control (${all} of ${all} dropped), so no later step has anything to analyse")
+            }
+        }
+
+    // One bundle per analysis, on every sample, the dropped ones included. Each list is sorted by
+    // file name, so that the task is the same on every run.
+    SC_QCBUNDLE(
+        channel.value([ id: analysis.id ])
+            .combine(sortedFiles(MAGIC_SC_QC.out.cells))
+            .combine(sortedFiles(MAGIC_SC_QC.out.summary))
+            .combine(sortedFiles(MAGIC_SC_QC.out.embedding))
+            .combine(sortedFiles(MAGIC_SC_QC.out.markers))
+            .combine(sortedFiles(CALL_DOUBLETS.out.summaries))
+            .combine(sortedFiles(REMOVE_AMBIENT.out.summaries))
+            .combine(sortedFiles(ch_metrics))
+            .filter { item -> item[1] }, // no sample: a run from an .h5ad file
+        file("${projectDir}/modules/magic/sc/qcbundle/assets/magic_sc_qc_plots.py", checkIfExists: true),
+        file("${projectDir}/assets/notebooks/magic_conventions.yml", checkIfExists: true)
+    )
+    def ch_dropped_samples = SC_QCBUNDLE.out.dropped.map { _meta, table -> table }
+    // The table of the bundle, under the name every pipeline of the core gives it: a row per
+    // dropped sample, only its header when none is dropped
+    ch_dropped_samples.collectFile(name: 'failed_samples.tsv', storeDir: "${outdir}/pipeline_info")
+    ch_multiqc_files = ch_multiqc_files
+        .mix(SC_QCBUNDLE.out.samples.map { _meta, table -> table })
+        .mix(ch_dropped_samples)
 
     // ======================================= ENTRY C (.h5ad), INTEGRATION AND CLUSTERING
     // ch_h5ad joins here: it skips everything above.
@@ -218,8 +324,9 @@ workflow SCRNASEQ {
         )
 
     //
-    // MODULE: MultiQC. Files: the read QC, contaminant screen and STARsolo logs of a run from FASTQ
-    // files, the collated versions and the workflow summary. Configs: the pipeline's, then
+    // MODULE: MultiQC. Files: the read QC, contaminant screen and STARsolo logs and the Cell Ranger
+    // figures of a run from FASTQ files, the tables of the samples and of the dropped samples, the
+    // collated versions and the workflow summary. Configs: the pipeline's, then
     // --multiqc_config, so a file given there overrides the pipeline's. Sample names: the
     // FastQC reports are renamed by lane and read (--replace-names; [] in the other modes).
     // Branding: assets/multiqc_branding/ (logos, favicon, CSS) is the first file of the list, so
@@ -250,7 +357,9 @@ workflow SCRNASEQ {
     )
     emit:multiqc_report = MULTIQC.out.report.map { _meta, report -> [report] }.toList() // channel: /path/to/multiqc_report.html
     versions       = ch_versions                 // channel: [ path(versions.yml) ]
-    samples        = ch_samples                  // channel: [ sample_meta, sample.h5ad ]
+    samples        = ch_samples                  // channel: [ sample_meta, sample.h5ad ], every sample
+    passing        = ch_qc_status.passing        // channel: [ sample_meta, sample.h5ad, qc.tsv.gz ], the samples that go on
+    qc_bundle      = SC_QCBUNDLE.out.bundle      // channel: [ [ id: analysis ID ], <analysis_id>.qc_doublets ]
     adt            = ch_adt                      // channel: [ capture_meta, adt.filtered.h5ad, adt.unfiltered.h5ad | [] ]
     vdj            = ch_vdj                      // channel: [ capture_meta, vdj_dir ]
     metrics        = ch_metrics                  // channel: [ capture_meta, metrics.json ]
@@ -259,6 +368,21 @@ workflow SCRNASEQ {
     starsolo           = ch_starsolo             // channel: [ capture_meta, <id>.Solo.out, <id>.Log.final.out ], captures aligned with STARsolo
     genes              = ch_reference_genes      // value: genes.tsv, or [] without a reference preparation
     exogenous_features = ch_exogenous_features   // value: exogenous_features.txt, or []
+}
+
+//
+// [ meta, file ] of an ingestion task with the capture_meta as it was given
+//
+def ingested(ch) {
+    return ch.map { meta, item -> [ meta.findAll { key, _value -> key != 'ingest' }, item ] }
+}
+
+//
+// One item, the files of a channel of [ meta, file ] as a list sorted by name, wrapped so that
+// combine() keeps it a list
+//
+def sortedFiles(ch) {
+    return ch.map { _meta, item -> item }.toSortedList { a, b -> a.name <=> b.name }.map { files -> [ files ] }
 }
 
 /*

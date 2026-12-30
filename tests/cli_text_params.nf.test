@@ -127,6 +127,63 @@ nextflow_pipeline {
         }
     }
 
+    test("--cellbender_use_called_cells false stops the run at start-up") {
+
+        options "--cellbender_use_called_cells false"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            def err = workflow.stderr.join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('--cellbender_use_called_cells false is not supported yet')
+        }
+    }
+
+    test("--min_cells_per_sample 0 is refused by the parameter schema") {
+
+        options "--min_cells_per_sample 0"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            def text = (workflow.stdout + workflow.stderr).join('\n')
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert text.contains('--min_cells_per_sample') && text.contains('0 is less than 1')
+        }
+    }
+
+    test("--min_cells_per_sample 0 stops the run at start-up without schema validation") {
+
+        options "--min_cells_per_sample 0 --validate_params false"
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert StartupProblems.of(workflow.stderr) == [ '--min_cells_per_sample 0 is below 1: a sample without cells cannot go on' ]
+        }
+    }
+
     test("a boolean that is not true or false stops the run at start-up") {
 
         options "--use_gpu maybe"

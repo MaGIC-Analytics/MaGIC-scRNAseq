@@ -46,11 +46,40 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
   publishes the matrices to `align_matrices/`, `--save_bam` the BAM files to `alignments/`;
   without it no BAM is written. STAR's log is in the MultiQC report. The test profile aligns the
   reads of the real tiny fixture and finds its cells.
+- Cell Ranger 11 route: the reference from the same final FASTA and GTF as the STAR index
+  (`CELLRANGER_BUILDREF`), one `CELLRANGER_COUNT` task per capture on all its lanes, without a network,
+  web summaries in `primary/web_summaries/`, its figures as a table in MultiQC. A chemistry that
+  the reads contradict fails the run. In a stub run these processes use a small public image, because
+  the vendor image is in no registry.
+- Ingestion of STARsolo, Cell Ranger and delivered matrices (`MAGIC_INGEST_MATRICES`: 10x `.h5`,
+  MTX folders, `.h5ad`, count tables) into the same objects. A STARsolo capture with fewer than half
+  of its reads on the whitelist fails the run.
+- Inputs this version cannot analyse stop the run at start-up as not supported: surface-protein,
+  hashtag, V(D)J, Flex and Parse libraries, pools and a sample on several captures, from reads
+  and from matrices.
+- Ambient-RNA removal per capture (`REMOVE_AMBIENT`: CellBender, SoupX, DecontX or none by
+  `--ambient_method`, with a reason for every capture without one) and doublet calls per capture
+  (`CALL_DOUBLETS`: scDblFinder, DoubletDetection, and SOLO or Scrublet, with their consensus).
+  `--cellbender_use_called_cells false` stops the run as not supported yet.
+- `DEMUX_OR_MERGE_SAMPLES` makes the sample objects for captures that hold one sample.
+- Cell QC per sample (`MAGIC_SC_QC`) and the `qc_doublets` bundle of the analysis in `secondary/`. A sample
+  with too few cells left is dropped, listed in `pipeline_info/failed_samples.tsv` and in MultiQC,
+  and the run goes on.
+- The test profile runs from reads to the QC bundle on the CPU.
+
+### `Changed`
+
+- `--qc_min_genes` and `--qc_min_counts` have no default of their own: the `--assay_type` preset (200
+  genes, 500 counts) applies unless they are given.
+- `--min_cells_per_sample` is at least 1.
 
 ### `Fixed`
 
 ### `Dependencies`
 
+- MaGIC-Modules `cellranger/buildref` and `cellranger/count` (Cell Ranger 11.0.0), `sc/ingest`, `sc/cellbender`
+  (CellBender 0.4.0), `sc/soupx`, `sc/decontx`, `sc/scdblfinder`, `sc/doubletspy`, `sc/doubletvote`,
+  `sc/samples`, `sc/qc` and `sc/qcbundle`.
 - nf-core modules `star/genomegenerate` (STAR 2.7.11b) and `untar`.
 - nf-core modules `star/starsolo` (STAR 2.7.11b) and `gunzip`.
 - nf-core modules `fastqc` (FastQC 0.13.0), `kraken2/kraken2` (Kraken2 2.17.2), `bracken/bracken` (Bracken 3.1),

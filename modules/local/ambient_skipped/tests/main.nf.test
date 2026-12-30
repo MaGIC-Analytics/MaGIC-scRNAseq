@@ -1,0 +1,48 @@
+nextflow_process {
+
+    name "Test Process AMBIENT_SKIPPED"
+    script "../main.nf"
+    process "AMBIENT_SKIPPED"
+    config "./nextflow.config"
+
+    tag "modules"
+    tag "modules_local"
+    tag "ambient_skipped"
+
+    test("a capture without a raw matrix - exactly the five keys") {
+        when {
+            process {
+                """
+                input[0] = [ [ id:'PRJ043_S01' ], 'no_raw_matrix' ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            assertAll(
+                { assert path(process.out.summary[0][1]).json == [ capture_id: 'PRJ043_S01', method: 'none', skipped: true, skip_reason: 'no_raw_matrix', warnings: [] ] },
+                { assert path(process.out.summary[0][1]).json.skipped instanceof Boolean },
+                { assert snapshot(process.out).match() }
+            )
+        }
+    }
+
+    test("a capture without a raw matrix - stub") {
+        options "-stub"
+        when {
+            process {
+                """
+                input[0] = [ [ id:'PRJ043_S01' ], 'no_raw_matrix' ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            assertAll(
+                // The stub writes the same content
+                { assert path(process.out.summary[0][1]).json == [ capture_id: 'PRJ043_S01', method: 'none', skipped: true, skip_reason: 'no_raw_matrix', warnings: [] ] },
+                { assert snapshot(process.out).match() }
+            )
+        }
+    }
+}

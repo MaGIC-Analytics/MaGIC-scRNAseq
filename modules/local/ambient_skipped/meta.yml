@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "ambient_skipped"
+description: |
+  The ambient summary of a capture that has no ambient-RNA step: a small file that says why, so
+  that every capture has one ambient summary. `<prefix>.ambient_summary.json` has exactly the keys
+  `capture_id`, `method` (`none`), `skipped` (`true`), `skip_reason` and `warnings` (an empty
+  list), a subset of the keys that the ambient modules write. A local module of magic-scrnaseq.
+  Python standard library only.
+keywords:
+  - single-cell
+  - ambient rna
+  - summary
+tools:
+  - "python":
+      description: "Python programming language (standard library only)"
+      homepage: "https://www.python.org/"
+      documentation: "https://docs.python.org/3/"
+      tool_dev_url: "https://github.com/python/cpython"
+      licence: ["PSF-2.0"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: |
+          Groovy Map with capture information, e.g. `[ id:'PRJ043_S01' ]`
+    - reason:
+        type: string
+        description: |
+          Why the capture has no ambient-RNA step: `no_raw_matrix`, `default_skipped_chemistry` or
+          `disabled`
+output:
+  summary:
+    - - meta:
+          type: map
+          description: |
+            Groovy Map with capture information, e.g. `[ id:'PRJ043_S01' ]`
+      - "${prefix}.ambient_summary.json":
+          type: file
+          description: The capture, `method` `none` and the reason
+          pattern: "*.ambient_summary.json"
+          ontologies:
+            - edam: http://edamontology.org/format_3464 # JSON
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+topics:
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing the Python version (runs upstream of MultiQC)
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

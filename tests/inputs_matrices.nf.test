@@ -1,8 +1,9 @@
 // Every valid --input_matrices table of magic-testdata/scrnaseq/pipeline/input_matrices/ passes the
 // start-up checks with the options its README names, and so does an --input_h5ad run with the
-// subsets table. No reference is needed in these modes; the test profile's --input is cleared.
-// Stub runs: the assertions are on success and on what is published (multiqc/ and pipeline_info/
-// with its versions.yml files); no output tree is snapshotted.
+// subsets table; the hashed deliveries and the Parse folder are refused as not supported yet. No
+// reference is needed in these modes; the test profile's --input is cleared.
+// Stub runs: the assertions are on success, on the tasks that run and on what is published
+// (pipeline_info/ with its versions.yml files among it); no output tree is snapshotted.
 nextflow_pipeline {
 
     name "Test valid --input_matrices tables and the .h5ad entry"
@@ -21,8 +22,10 @@ nextflow_pipeline {
         }
         then {
             assert workflow.success
-            assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] } == [ 'MULTIQC' ]
-            assert new File(params.outdir).list().sort() == [ 'multiqc', 'pipeline_info' ]
+            assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
+                'MAGIC_CELLBENDER', 'MAGIC_DOUBLETS_PY', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'MAGIC_SC_QC', 'MULTIQC',
+                'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES' ]
+            assert new File(params.outdir).list().sort() == [ 'multiqc', 'pipeline_info', 'secondary' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
     }
@@ -87,8 +90,7 @@ nextflow_pipeline {
         }
     }
 
-    test("parse_dge.csv - one Parse sample, no sample map") {
-        options "-stub"
+    test("parse_dge.csv - a Parse folder is refused as not supported") {
         when {
             params {
                 outdir         = "$outputDir"
@@ -97,8 +99,9 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input_matrices row 1: format parse_dge (a Parse DGE_filtered folder) is not supported in this version",
+            ])
         }
     }
 
@@ -132,8 +135,7 @@ nextflow_pipeline {
         }
     }
 
-    test("hto_pool.csv - hashed pool in one .h5, hto sample map, assignments") {
-        options "-stub"
+    test("hto_pool.csv - a complete hashed delivery is refused as not supported") {
         when {
             params {
                 outdir         = "$outputDir"
@@ -144,13 +146,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
+            ])
         }
     }
 
-    test("hto_pool_feature_tables.csv - hashed pool, protein and hashtag counts as feature tables") {
-        options "-stub"
+    test("hto_pool_feature_tables.csv - hashed, with protein counts: both are refused as not supported") {
         when {
             params {
                 outdir         = "$outputDir"
@@ -161,13 +163,14 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
+                "--input_matrices row 1: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone",
+            ])
         }
     }
 
-    test("hto_pool_hto_matrix.csv - hashed pool, hashtags in hto_matrix") {
-        options "-stub"
+    test("hto_pool_hto_matrix.csv - hashed by its hto_matrix, refused as not supported") {
         when {
             params {
                 outdir         = "$outputDir"
@@ -178,8 +181,63 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
+            ])
+        }
+    }
+
+    // Each column of a later step on a delivery that is analysed without it: refused, never ignored
+    [
+        [ 'adt_matrix', 'matrices/PRJ042_P01.adt_counts.tsv.gz', 'adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone' ],
+        [ 'vdj_dir', 'matrices/PRJ042_S02_filtered_feature_bc_matrix', 'vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyse the gene expression alone' ],
+        [ 'assignments', 'matrices/PRJ042_P01.assignment_confidence_table.csv', 'assignments is filled, and splitting a hashed pool into its samples is not supported in this version' ],
+    ].each { column, value, refusal ->
+        test("${column} filled on a gene-expression delivery - refused as not supported") {
+            when {
+                params {
+                    outdir         = "$outputDir"
+                    input          = null
+                    input_matrices = FixtureTables.write('one_column.csv', [ "sample,format,filtered_matrix,chemistry,${column}".toString(),
+                        "PRJ042_S02,10x_mtx,matrices/PRJ042_S02_filtered_feature_bc_matrix,10x_3p,${value}".toString() ], outputDir)
+                }
+            }
+            then {
+                StartupProblems.onlyUnsupported(workflow, [ "--input_matrices row 1: ${refusal}".toString() ])
+            }
+        }
+    }
+
+    test("a Flex pool of the sample map - refused as not supported") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.write('flex_pool.csv', [ 'sample,format,filtered_matrix,chemistry', 'PRJ042_P02,10x_mtx,matrices/PRJ042_S02_filtered_feature_bc_matrix,10x_flex' ], outputDir)
+                sample_map     = FixtureTables.path('design/sample_map_flex.csv')
+            }
+        }
+        then {
+            StartupProblems.onlyUnsupported(workflow, [ "--input_matrices row 1: the delivery 'PRJ042_P02' is a pool of --sample_map (flex_probe), and splitting a pool into its samples is not supported in this version" ])
+        }
+    }
+
+    // Without its rows in the sample map the delivery breaks a rule as well; it is refused all the same
+    test("hto_matrix filled without a pool in the sample map - refused as not supported, beside the rule it breaks") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.copy('invalid/input_matrices_hto_matrix_without_sample_map.csv', outputDir)
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            assert StartupProblems.of(workflow.stderr) == [
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed (its hto_matrix is filled), but --sample_map has no hto rows for pool 'PRJ042_P01'",
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
+            ]
         }
     }
 

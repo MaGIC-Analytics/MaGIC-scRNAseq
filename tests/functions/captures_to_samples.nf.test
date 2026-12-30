@@ -1,0 +1,163 @@
+// From captures to samples as functions of plain values: which captures of --input are refused, the
+// lanes Cell Ranger gets, the matrices of an --input_matrices row, the ambient-RNA step of a
+// capture, and the sample definition and sample_meta of a capture.
+nextflow_function {
+
+    name "Test the functions between captures and samples"
+    script "../../subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf"
+    tag "functions"
+    tag "captures_to_samples"
+
+    // ---------------------------------------------------------------- captures that are refused
+
+    test("captures - what this version does not support, each with its reason; gex captures of either aligner pass") {
+        function "unsupportedCaptures"
+        when {
+            // [ capture ID, chemistry, aligner, pool type, sample, modalities ] as the captures of a run
+            def captures = [
+                [ 'S01',     'auto',      'cellranger', 'none',       'S01', [ 'gex' ] ],
+                [ 'S02',     '10x_3p_v3', 'starsolo',   'none',       'S02', [ 'gex' ] ],
+                [ 'S03',     '10x_5p',    'cellranger', 'none',       'S03', [ 'gex', 'csp', 'vdj_t' ] ],
+                [ 'S04__c1', 'auto',      'cellranger', 'none',       'S04', [ 'gex' ] ],
+                [ 'S04__c2', 'auto',      'cellranger', 'none',       'S04', [ 'gex' ] ],
+                [ 'S05__c1', 'auto',      'cellranger', 'none',       'S05', [ 'gex' ] ],
+                [ 'S06',     '10x_flex',  'cellranger', 'none',       'S06', [ 'gex' ] ],
+                [ 'P01',     'auto',      'cellranger', 'hto',        'P01', [ 'gex', 'hto' ] ],
+                [ 'P03',     'parse_v3',  'splitpipe',  'parse_well', 'P03', [ 'parse_wt' ] ],
+            ].collect { id, chemistry, aligner, pool_type, sample, modalities ->
+                [ [ id: id, chemistry: chemistry, aligner: aligner, pool_type: pool_type ], modalities.collect { modality -> [ sample: sample, modality: modality ] } ]
+            }
+            function {
+                """
+                input[0] = ${captures.inspect()}
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [
+                S03: 'csp, vdj_t libraries are not supported in this version',
+                S04__c1: 'merging the captures of one sample is not supported in this version',
+                S04__c2: 'merging the captures of one sample is not supported in this version',
+                S06: '10x Flex libraries are not supported in this version',
+                P01: 'splitting a pool (hto) into its samples is not supported in this version',
+                P03: 'Parse libraries are not supported in this version',
+            ]
+        }
+    }
+
+    test("Cell Ranger - one entry per lane, the lanes in their order") {
+        function "cellrangerLanes"
+        when {
+            function {
+                """
+                input[0] = [ [ modality: 'gex', lanes: [
+                    [ row: 1, fastq_1: '/fq/A_L001_R1.fastq.gz', fastq_2: '/fq/A_L001_R2.fastq.gz' ],
+                    [ row: 2, fastq_1: '/fq/A_L002_R1.fastq.gz', fastq_2: '/fq/A_L002_R2.fastq.gz' ],
+                ] ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.collect { column -> column.collect { value -> value.toString() } } == [
+                [ 'gex', 'gex' ],
+                [ '/fq/A_L001_R1.fastq.gz', '/fq/A_L002_R1.fastq.gz' ],
+                [ '/fq/A_L001_R2.fastq.gz', '/fq/A_L002_R2.fastq.gz' ],
+            ]
+        }
+    }
+
+    test("Cell Ranger - its figures as a table: shares in percent, an absent figure empty") {
+        function "cellrangerTable"
+        when {
+            function {
+                """
+                input[0] = [
+                    [ capture_id: 'PRJ043_S01', chemistry_detected: '10x_3p',
+                      cell_calling: [ cells: 222, median_genes_per_cell: 30, median_umi_counts_per_cell: 354 ],
+                      alignment: [ mean_reads_per_cell: 577, number_of_reads: 128061, valid_barcodes: 1, sequencing_saturation: 0.0875718, mapped_to_genome: 0.96921,
+                                   confidently_mapped_to_transcriptome: 0.69308, confidently_mapped_reads_in_cells: 0.97778 ] ],
+                    [ capture_id: 'PRJ043_S02', alignment: [:], cell_calling: [:] ],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.readLines().collect { line -> line.split('\t', -1) as List } == [
+                [ 'capture', 'chemistry_detected', 'cells', 'mean_reads_per_cell', 'median_genes_per_cell', 'median_umi_counts_per_cell', 'number_of_reads', 'pct_valid_barcodes',
+                  'pct_sequencing_saturation', 'pct_mapped_to_genome', 'pct_confidently_mapped_to_transcriptome', 'pct_confidently_mapped_reads_in_cells' ],
+                [ 'PRJ043_S01', '10x_3p', '222', '577', '30', '354', '128061', '100.00', '8.76', '96.92', '69.31', '97.78' ],
+                [ 'PRJ043_S02', '', '', '', '', '', '', '', '', '', '', '' ],
+            ]
+        }
+    }
+
+    test("matrices - the format, the filtered, the raw and the velocity matrix; [] for an empty cell") {
+        function "matrixSource"
+        when {
+            function {
+                """
+                input[0] = [ sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '/m/S01.filtered.h5', raw_matrix: '/m/S01.raw.h5', velocity_matrix: null, adt_matrix: null ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.collect { value -> value.toString() } == [ '10x_h5', '/m/S01.filtered.h5', '/m/S01.raw.h5', '[]' ]
+        }
+    }
+
+    // ---------------------------------------------------------------- captures to samples
+
+    test("sample definition - keys in one order, no pool") {
+        function "sampleDefinition"
+        when {
+            function {
+                """
+                input[0] = [ chemistry: 'auto', id: 'PRJ043_S01__c1', aligner: 'cellranger', pool_type: 'none' ]
+                input[1] = [ 'PRJ043_S01' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ [ sample: 'PRJ043_S01', capture_id: 'PRJ043_S01__c1', pool_id: null ] ]
+            assert function.result[0].keySet() as List == [ 'sample', 'capture_id', 'pool_id' ]
+        }
+    }
+
+    test("sample definition - several samples are sorted, whatever their order") {
+        function "sampleDefinition"
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ043_P01', chemistry: 'auto', aligner: 'cellranger', pool_type: 'none' ]
+                input[1] = [ 'PRJ043_S02', 'PRJ043_S10', 'PRJ043_S01', 'PRJ043_S02' ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.collect { row -> row.sample } == [ 'PRJ043_S01', 'PRJ043_S02', 'PRJ043_S10' ]
+        }
+    }
+
+    test("sample_meta - the detected chemistry of metrics.json") {
+        function "sampleMeta"
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ043_S01__c1', chemistry: 'auto', aligner: 'cellranger', pool_type: 'none' ]
+                input[1] = [ 'PRJ043_S01' ]
+                input[2] = file('${projectDir}/modules/magic/sc/ingest/tests/fixtures/cellranger_metrics/PRJ043_S01.metrics.json', checkIfExists: true)
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [ id: 'PRJ043_S01', chemistry: '10x_3p' ]
+        }
+    }
+}

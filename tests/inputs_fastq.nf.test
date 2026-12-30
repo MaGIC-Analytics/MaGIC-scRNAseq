@@ -1,11 +1,13 @@
 // Every valid --input table of magic-testdata/scrnaseq/pipeline/input/ passes the start-up checks
-// with the options its README names, and the run ends after MultiQC. Each test passes a copy of
+// with the options its README names. The tables this version can analyse run to the end; the others
+// (libraries besides gene expression, Flex, Parse, pools, a sample on two captures) are refused, and
+// for that reason alone: the assertion on the problems keeps the proof that every one of them passes
+// the samplesheet schema and all other start-up rules. Each test passes a copy of
 // the table with its paths resolved (tests/lib/FixtureTables.groovy). "Cell Ranger" runs set
 // --aligner auto and clear the test profile's --starsolo_whitelist; the genome and GTF of the test
 // profile let every aligner's index be built, so no index is set.
-// Stub runs: the assertions are on success, on the tasks that run (the reference preparation, the
-// read QC and contaminant screen, and MULTIQC) and on what is published (krona/, multiqc/ and
-// pipeline_info/ with its versions.yml files); no output tree is snapshotted. The placeholder
+// Stub runs: the assertions are on success, on the tasks that run and on what is published
+// (pipeline_info/ with its versions.yml files among it); no output tree is snapshotted. The placeholder
 // Kraken folder of the fixtures stands for the database (tests/placeholder_kraken_db.config).
 nextflow_pipeline {
 
@@ -14,6 +16,9 @@ nextflow_pipeline {
     config "./placeholder_kraken_db.config"
     tag "pipeline"
     tag "inputs_fastq"
+
+    // The captures that reached the counting
+    def counted = { wf -> wf.trace.tasks().findAll { t -> t.name =~ /:(CELLRANGER_COUNT|STAR_STARSOLO) / }.collect { t -> (t.name =~ /\((.+)\)/)[0][1] }.sort() }
 
     test("gex_two_samples.csv - Cell Ranger, chemistry auto, with metadata and contrasts") {
         options "-stub"
@@ -29,14 +34,20 @@ nextflow_pipeline {
         }
         then {
             assert workflow.success
-            // The reference preparation without a STAR index (every library is on Cell Ranger), the
-            // read QC and contaminant screen of the two libraries, and MultiQC
+            // The reference preparation with the Cell Ranger index alone, the read QC and contaminant
+            // screen of the two libraries, every step from the counts to the cell QC for each of the
+            // two samples, the bundle and MultiQC
             assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
-                'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
+                'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'CELLRANGER_BUILDREF', 'CELLRANGER_COUNT', 'CELLRANGER_COUNT',
+                'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
                 'KRAKEN2_KRAKEN2', 'KRAKEN2_KRAKEN2', 'KRAKENTOOLS_KREPORT2KRONA', 'KRAKENTOOLS_KREPORT2KRONA',
-                'KRAKEN_SCREEN_TABLE', 'KRONA_COMBINED', 'KRONA_SAMPLE', 'KRONA_SAMPLE', 'MULTIQC',
-                'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE', 'TRANSGENE_APPEND' ]
-            assert new File(params.outdir).list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ]
+                'KRAKEN_SCREEN_TABLE', 'KRONA_COMBINED', 'KRONA_SAMPLE', 'KRONA_SAMPLE',
+                'MAGIC_CELLBENDER', 'MAGIC_CELLBENDER', 'MAGIC_DOUBLETS_PY', 'MAGIC_DOUBLETS_PY',
+                'MAGIC_INGEST_MATRICES', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'MAGIC_SCDBLFINDER',
+                'MAGIC_SC_QC', 'MAGIC_SC_QC', 'MULTIQC', 'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE',
+                'SC_DOUBLETVOTE', 'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES', 'SC_SAMPLES', 'TRANSGENE_APPEND' ]
+            assert new File(params.outdir).list().sort() == [ 'krona', 'multiqc', 'pipeline_info', 'primary', 'secondary' ]
+            assert new File(params.outdir, 'primary/web_summaries').list().sort() == [ 'PRJ042_S01.html', 'PRJ042_S02.html' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
     }
@@ -130,8 +141,7 @@ nextflow_pipeline {
         }
     }
 
-    test("suffix_auto.csv - Cell Ranger, --feature_ref, metadata of the canonical sample") {
-        options "-stub"
+    test("suffix_auto.csv - Cell Ranger, --feature_ref, metadata of the canonical sample - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -143,13 +153,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_S03': csp, vdj_t, vdj_b libraries are not supported in this version",
+            ])
         }
     }
 
-    test("suffix_explicit.csv - Cell Ranger, --feature_ref, metadata of the canonical sample") {
-        options "-stub"
+    test("suffix_explicit.csv - Cell Ranger, --feature_ref, metadata of the canonical sample - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -161,8 +171,9 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_S03': csp, vdj_t, vdj_b libraries are not supported in this version",
+            ])
         }
     }
 
@@ -178,12 +189,12 @@ nextflow_pipeline {
         }
         then {
             assert workflow.success
+            assert counted(workflow) == [ 'PRJ042_S06_GEX' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
     }
 
-    test("gex_vdj_auto.csv - Cell Ranger, V(D)J beside chemistry auto") {
-        options "-stub"
+    test("gex_vdj_auto.csv - Cell Ranger, V(D)J beside chemistry auto - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -194,13 +205,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_S03': vdj_t libraries are not supported in this version",
+            ])
         }
     }
 
-    test("hto_pool.csv - Cell Ranger, hto sample map, metadata of the map's samples") {
-        options "-stub"
+    test("hto_pool.csv - Cell Ranger, hto sample map, metadata of the map's samples - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -213,13 +224,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_P01': splitting a pool (hto) into its samples is not supported in this version",
+            ])
         }
     }
 
-    test("two_captures.csv - Cell Ranger, one sample on two captures") {
-        options "-stub"
+    test("two_captures.csv - Cell Ranger, one sample on two captures - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -229,8 +240,10 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_S04__c1': merging the captures of one sample is not supported in this version",
+                "--input: capture 'PRJ042_S04__c2': merging the captures of one sample is not supported in this version",
+            ])
         }
     }
 
@@ -246,12 +259,14 @@ nextflow_pipeline {
         }
         then {
             assert workflow.success
+            // One capture named by the capture column: the sample object is named after the sample
+            assert counted(workflow).size() == 1 && counted(workflow)[0].length() == 64
+            assert workflow.trace.tasks().find { t -> t.name.contains(':MAGIC_SC_QC ') }.name.endsWith("(${counted(workflow)[0].split('__')[0]})")
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
     }
 
-    test("flex_pool.csv - Cell Ranger with a probe set and custom probes, Flex sample map") {
-        options "-stub"
+    test("flex_pool.csv - Cell Ranger with a probe set and custom probes, Flex sample map - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -265,13 +280,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_P02': splitting a pool (flex_probe) into its samples is not supported in this version",
+            ])
         }
     }
 
-    test("parse_v3.csv - split-pipe, kit WT_mini, well map") {
-        options "-stub"
+    test("parse_v3.csv - split-pipe, kit WT_mini, well map - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -284,13 +299,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_P03': Parse libraries are not supported in this version",
+            ])
         }
     }
 
-    test("parse_v3.csv - split-pipe, kit WT_penta_384, two-round well map") {
-        options "-stub"
+    test("parse_v3.csv - split-pipe, kit WT_penta_384, two-round well map - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -303,13 +318,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_P03': Parse libraries are not supported in this version",
+            ])
         }
     }
 
-    test("parse_v4.csv - split-pipe, kit WT_mini, well map") {
-        options "-stub"
+    test("parse_v4.csv - split-pipe, kit WT_mini, well map - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -322,13 +337,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_P03': Parse libraries are not supported in this version",
+            ])
         }
     }
 
-    test("parse_v3_no_modality.csv - split-pipe, no modality column: auto resolves to parse_wt") {
-        options "-stub"
+    test("parse_v3_no_modality.csv - split-pipe, no modality column: auto resolves to parse_wt - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -341,13 +356,13 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_P03': Parse libraries are not supported in this version",
+            ])
         }
     }
 
-    test("feature_ref_override.csv - Cell Ranger, --feature_ref and a per-library override") {
-        options "-stub"
+    test("feature_ref_override.csv - Cell Ranger, --feature_ref and a per-library override - refused as not supported") {
         when {
             params {
                 outdir             = "$outputDir"
@@ -358,8 +373,9 @@ nextflow_pipeline {
             }
         }
         then {
-            assert workflow.success
-            assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
+            StartupProblems.onlyUnsupported(workflow, [
+                "--input: capture 'PRJ042_S05': csp libraries are not supported in this version",
+            ])
         }
     }
 }

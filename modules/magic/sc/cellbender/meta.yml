@@ -1,0 +1,147 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "sc_cellbender"
+description: |
+  Ambient RNA of one capture removed with CellBender's `remove-background`. It trains on the
+  unfiltered object of `sc/ingest` and writes a carrier, `<prefix>.denoised.h5ad`: the denoised
+  counts (int32, CSR, in `X`) of the called cells with the barcodes and genes of the filtered
+  object in its order, and nothing else. The input objects are only read.
+
+  `<prefix>.ambient_summary.json` has the same keys for `sc/cellbender`, `sc/soupx` and
+  `sc/decontx`: `capture_id`, `method`, `skipped`, `skip_reason`, `seed`, `settings` (every option
+  as used), `estimate` (figures of the method), `cells`, `genes`, `counts_before`, `counts_after`,
+  `fraction_removed`, `fraction_removed_per_cell` (`min`, `median`, `max` over the cells with
+  counts), `entries_above_raw` and `largest_excess` (entries of the carrier above their raw count),
+  `is_integer` (measured on the matrix of the carrier; true for an empty one, null without a
+  carrier), `top_removed_genes` (the 20 genes that lost most counts) and `warnings`.
+
+  A capture without called cells runs no model: the carrier has no rows and the genes of the
+  filtered object, and the summary says `"skipped": true`, `"skip_reason": "no_called_cells"` with
+  the warning `no_called_cells`; the task ends with status 0.
+
+  Options (`ext.args`), with CellBender's own names and defaults: `--fpr` (0.01, one value),
+  `--epochs` (150), `--expected-cells`, `--total-droplets-included`, `--low-count-threshold`
+  (CellBender's default, 5, when not given). `--expected-cells` is the number of called cells
+  unless given. `--total-droplets-included` is, unless given, those cells plus half of the other
+  barcodes with more counts than the low-count threshold, at most 20,000 of them, so that as many
+  surely empty droplets stay beyond it. `--seed` (42) sets the constant CellBender starts its random
+  number generators from; its command line has no option for it. Any other option is passed on to
+  CellBender as it is, except those the module sets (`--input`, `--output`, `--cuda`,
+  `--cpu-threads`, `--checkpoint`, `--force-use-checkpoint`, `--truth`), which are refused.
+  `--cellbender_use_called_cells` (`true`): the carrier holds the called cells of the filtered
+  object. A called cell that CellBender takes for an empty droplet has no counts left in the
+  carrier; such cells are counted in `estimate.called_cells_emptied`, with the warning
+  `called_cells_emptied`. With `false` the carrier holds the cells CellBender found instead, in the
+  order of the unfiltered object, and no longer matches the filtered one.
+
+  GPU: the module has the label `process_gpu` beside its size label. It runs on the CPU, with no
+  device visible and `--cpu-threads` set to the task's CPUs, exactly when the text of
+  `task.ext.use_gpu` is `false`. Otherwise it runs with `--cuda`, and stops at once with a sentence
+  when no GPU is visible. The configuration that turns the GPU on also gives the container access
+  to it (`--gpus all` for Docker, `--nv` for Apptainer). One seed gives the same carrier on
+  the same device with the same number of threads; another number of CPU threads, or the GPU
+  in place of the CPU, changes some entries.
+
+  A capture too poor for the model gets no carrier and ends with status 0: the summary has
+  `"skipped": true`, the reason in `skip_reason` and among the warnings, and the words in
+  `estimate.message`. Before CellBender starts: fewer called cells than `--min_cells` (30), reason
+  `too_few_called_cells`; fewer barcodes above the low-count threshold beyond the expected cells
+  than `--min_empty_droplets` (50), reason `insufficient_empty_droplets`. After it: a numerical
+  failure of its prior or posterior estimate, or a training that does not converge, as listed in
+  the template (`NUMERICAL_FAILURES`, `FAILURE_LINES`), reason `cellbender_failed`.
+
+  Every other failure fails the task with a sentence: objects that cannot be read or do not belong
+  together, no unfiltered object, a refused option, a given `--expected-cells` or
+  `--total-droplets-included` that leaves no empty droplet, an option CellBender does not know, a missing
+  Python module, a full disk, memory that runs out, a GPU error, a signal, and any failure that is
+  not in the list. The task ends with CellBender's exit status, or 128 plus the number of the
+  signal (137 for a killed process); GPU memory that runs out gives 1.
+
+  `<prefix>.cellbender_report.html` is CellBender's own diagnostic page; it loads
+  scripts from the network and is not a page for publication. When CellBender could not write
+  it, the summary has the warning `cellbender_report_missing`.
+keywords:
+  - single-cell
+  - scrna-seq
+  - ambient rna
+  - cellbender
+  - h5ad
+tools:
+  - "cellbender":
+      description: "Removal of ambient RNA from droplet-based single-cell counts with a deep generative model"
+      homepage: "https://cellbender.readthedocs.io"
+      documentation: "https://cellbender.readthedocs.io"
+      tool_dev_url: "https://github.com/broadinstitute/CellBender"
+      doi: "10.1038/s41592-023-01943-7"
+      licence: ["BSD-3-Clause"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: |
+          Groovy Map with capture information, e.g. `[ id:'PRJ043_S01' ]`; the script reads
+          `meta.id` only
+    - filtered:
+        type: file
+        description: |
+          The filtered object of `sc/ingest`: the called cells with their counts in
+          `layers["raw_counts"]`
+        pattern: "*.filtered.h5ad"
+    - unfiltered:
+        type: file
+        description: |
+          The unfiltered object of `sc/ingest`: every barcode with counts, the called cells included.
+          Required (`[]` only for a capture without called cells)
+        pattern: "*.unfiltered.h5ad"
+output:
+  denoised:
+    - - meta:
+          type: map
+          description: Groovy Map with capture information
+      - "${prefix}.denoised.h5ad":
+          type: file
+          description: |
+            The carrier: the denoised counts of the called cells in `X`, gzip-compressed (absent for
+            a capture that is skipped, except one without called cells)
+          pattern: "*.denoised.h5ad"
+  summary:
+    - - meta:
+          type: map
+          description: Groovy Map with capture information
+      - "${prefix}.ambient_summary.json":
+          type: file
+          description: Method, seed, settings, cells, removed counts and warnings of the capture
+          pattern: "*.ambient_summary.json"
+          ontologies:
+            - edam: http://edamontology.org/format_3464 # JSON
+  report:
+    - - meta:
+          type: map
+          description: Groovy Map with capture information
+      - "${prefix}.cellbender_report.html":
+          type: file
+          description: CellBender's own diagnostic report (absent without a denoised result)
+          pattern: "*.cellbender_report.html"
+  log:
+    - - meta:
+          type: map
+          description: Groovy Map with capture information
+      - "${prefix}.cellbender.log":
+          type: file
+          description: CellBender's own log (absent when CellBender was not started)
+          pattern: "*.cellbender.log"
+  versions:
+    - versions.yml:
+        type: file
+        description: YAML file containing versions of tools used in the module
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+topics:
+  versions:
+    - versions.yml:
+        type: string
+        description: The name of the process
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

@@ -4,7 +4,8 @@
 // An index is built when an aligner of the run has none, or when extra FASTA records
 // (transgenes, reporters) are given: a given index lacks them, so it is built again. For a build
 // the host GTF is filtered by biotype (unless skip_gtf_filter), the extra records are appended
-// after the filter, and the final FASTA and GTF give the STAR index and the gene table.
+// after the filter, and the final FASTA and GTF give the index of each aligner of the run and the
+// gene table.
 //
 // When every aligner of the run uses a given index, nothing is filtered or built. The gene table
 // then comes from the given Cell Ranger reference's own GTF, or else from the GTF as given; a
@@ -16,6 +17,7 @@
 include { GTF_FILTER                      } from '../../../modules/local/gtf_filter/main'
 include { TRANSGENE_APPEND                } from '../../../modules/local/transgene_append/main'
 include { GENE_TABLE                      } from '../../../modules/local/gene_table/main'
+include { CELLRANGER_BUILDREF             } from '../../../modules/magic/cellranger/buildref/main'
 include { STAR_GENOMEGENERATE             } from '../../../modules/nf-core/star/genomegenerate/main'
 include { UNTAR as UNTAR_STAR_INDEX       } from '../../../modules/nf-core/untar/main'
 include { UNTAR as UNTAR_CELLRANGER_INDEX } from '../../../modules/nf-core/untar/main'
@@ -188,11 +190,20 @@ workflow PREPARE_SC_REFERENCE {
     }
 
     //
-    // Cell Ranger reference: a given one is passed on. Building one with `cellranger buildref
-    // gex` from ch_fasta and ch_built_gtf (when ch_plan.build_cellranger) happens at this place;
-    // until that step exists the channel holds only a given reference.
+    // Cell Ranger reference: given (directory or .tar.gz), or built from the same final FASTA and
+    // GTF as the STAR index, so that both aligners count the same genes
     //
-    def ch_cellranger_index = ch_cellranger_given.map { _index_meta, reference -> reference }
+    def ch_cellranger_index = ch_cellranger_given
+    if (fasta && gtf) {
+        CELLRANGER_BUILDREF(
+            ch_fasta
+                .join(ch_built_gtf, failOnDuplicate: true)
+                .combine(ch_plan)
+                .filter { _index_meta, _fasta_file, _gtf_file, plan -> plan.build_cellranger }
+                .map { index_meta, fasta_file, gtf_file, _plan -> [ index_meta, fasta_file, gtf_file ] }
+        )
+        ch_cellranger_index = ch_cellranger_index.mix(CELLRANGER_BUILDREF.out.reference)
+    }
 
     emit:
     fasta              = ch_fasta.map { _fasta_meta, fasta_file -> fasta_file }.first()              // value: path; empty when no genome is assembled
@@ -204,7 +215,7 @@ workflow PREPARE_SC_REFERENCE {
     exogenous_features = GENE_TABLE.out.exogenous_features.map { _genes_meta, features -> features }
         .ifEmpty(exogenous_file).first()                                                             // value: path to exogenous_features.txt, or the given list, or []
     star_index         = ch_star_index.first()                                                       // value: [ meta, dir ]
-    cellranger_index   = ch_cellranger_index.first()                                                 // value: path (directory)
+    cellranger_index   = ch_cellranger_index.map { _index_meta, reference -> reference }.first()     // value: path (directory)
 }
 
 //

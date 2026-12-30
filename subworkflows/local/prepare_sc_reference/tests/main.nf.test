@@ -131,13 +131,13 @@ nextflow_workflow {
         }
     }
 
-    test("pbmc_tiny, uvGFP without --extra_gtf, Cell Ranger - no STAR index") {
+    test("pbmc_tiny, uvGFP without --extra_gtf, STARsolo - the generated records") {
         when {
             workflow {
                 inputs(
                     fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
                     extra_fasta: tinyRef('uvGFP.fa'),
-                    aligners: [ 'cellranger' ]
+                    aligners: [ 'starsolo' ]
                 )
             }
         }
@@ -145,12 +145,11 @@ nextflow_workflow {
             assert workflow.success
             def genes = genesTable(workflow.out.genes[0])
             assertAll(
-                // The Cell Ranger reference is to be built, so the genome is assembled
-                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'TRANSGENE_APPEND' ] },
+                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
                 // The generated records give the same gene table as the fixture's GTF of uvGFP
                 { assert genes.size() == 64 },
                 { assert genes[-1] == [ gene_id_versioned: 'uvGFP', gene_id: 'uvGFP', gene_symbol: 'uvGFP', gene_type: 'protein_coding', chromosome: 'uvGFP', start: '1', end: '720', strand: '+', is_exogenous: 'true' ] },
-                { assert workflow.out.star_index.size() == 0 },
+                { assert workflow.out.star_index.size() == 1 },
                 { assert workflow.out.cellranger_index.size() == 0 },
                 { assert workflow.out.fasta.size() == 1 },
                 { assert snapshot(workflow.out.genes, workflow.out.exogenous_features).match() }
@@ -523,7 +522,7 @@ nextflow_workflow {
         }
     }
 
-    test("pbmc_tiny, a given STAR index and extra records - stub: the index is built again") {
+    test("pbmc_tiny, a given STAR index and extra records - stub: both indices are built again") {
         options "-stub"
         when {
             workflow {
@@ -539,9 +538,9 @@ nextflow_workflow {
             assert workflow.success
             def log_text = new File("${metaDir}/nextflow.log").text
             assertAll(
-                { assert ran(workflow) == [ 'GENE_TABLE', 'GTF_FILTER', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
+                { assert ran(workflow) == [ 'CELLRANGER_BUILDREF', 'GENE_TABLE', 'GTF_FILTER', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
                 { assert workflow.out.star_index[0][1].toString() != "${moduleTestDir}".toString() },
-                { assert workflow.out.cellranger_index.size() == 0 },
+                { assert workflow.out.cellranger_index[0].toString() != "${moduleTestDir}".toString() },
                 { assert log_text.contains('--extra_fasta is given, so the STAR index is built again from --fasta, --gtf and the extra records') },
                 { assert log_text.contains('--extra_fasta is given, so the Cell Ranger reference is built again from --fasta, --gtf and the extra records') },
                 { assert snapshot(
@@ -550,6 +549,30 @@ nextflow_workflow {
                     workflow.out.fasta.collect { item -> file(item.toString()).name },
                     workflow.out.gtf.collect { item -> file(item.toString()).name }
                 ).match() }
+            )
+        }
+    }
+
+    test("pbmc_tiny, Cell Ranger without a reference - stub: built from the final FASTA and GTF, no STAR index") {
+        options "-stub"
+        when {
+            workflow {
+                inputs(
+                    fasta: tinyRef('genome.fa.gz'), gtf: tinyRef('genes.gtf.gz'),
+                    extra_fasta: tinyRef('uvGFP.fa'), extra_gtf: tinyRef('uvGFP.gtf'),
+                    aligners: [ 'cellranger' ]
+                )
+            }
+        }
+        then {
+            assert workflow.success
+            // What the task was given: links to the files the subworkflow emits
+            def staged = new File(workflow.out.cellranger_index[0].toString()).parentFile.listFiles()
+                .findAll { f -> java.nio.file.Files.isSymbolicLink(f.toPath()) }.collect { f -> f.canonicalPath }.sort()
+            assertAll(
+                { assert ran(workflow) == [ 'CELLRANGER_BUILDREF', 'GENE_TABLE', 'GTF_FILTER', 'TRANSGENE_APPEND' ] },
+                { assert staged == [ workflow.out.fasta[0], workflow.out.gtf[0] ].collect { f -> new File(f.toString()).canonicalPath }.sort() },
+                { assert workflow.out.star_index.size() == 0 }
             )
         }
     }

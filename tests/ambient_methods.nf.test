@@ -1,0 +1,59 @@
+// Every --ambient_method on one real sample, delivered as the fixture's STARsolo output with all its
+// barcodes, without stub. The further runs of the first test resume it: only the ambient step and
+// what follows it runs again. tests/no_carrier.nf.test has a capture that CellBender skips.
+// pipeline_info/ holds the collated versions.yml content. No output tree is snapshotted.
+nextflow_pipeline {
+
+    name "Test the ambient-RNA methods"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ambient_methods"
+
+    def after_ambient = [ 'MAGIC_SC_QC', 'MULTIQC', 'SC_QCBUNDLE', 'SC_SAMPLES' ]
+    def before_ambient = [ 'MAGIC_DOUBLETS_PY', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'SC_DOUBLETVOTE' ]
+    def ambient = { outdir -> QcBundle.table(outdir, 'ambient').collect { row -> [ row.capture_id, row.method, row.skipped, row.skip_reason, row.is_integer ] } }
+
+    test("soupx, decontx, none and cellbender by option; a resumed run without an ambient step runs nothing again") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = FixtureTables.write('one_sample.csv', [ 'sample,format,filtered_matrix,raw_matrix,chemistry', FixtureTables.matrixRow('PRJ043_S01') ], outputDir)
+                ambient_method = 'soupx'
+            }
+        }
+        then {
+            assert workflow.success
+            def folder = { name -> "${outputDir}/../${name}".toString() }
+            def runs = [ 'decontx', 'none', 'cellbender' ].collectEntries { method ->
+                [ (method): NextRun.launch(outputDir, method, [ resume: true, params: [ ambient_method: method, outdir: folder(method) ] ]) ]
+            }
+            def again = NextRun.launch(outputDir, 'none_again', [ resume: true, params: [ ambient_method: 'none', outdir: folder('none_again') ] ])
+            def sample = { outdir -> QcBundle.table(outdir, 'samples')[0].with { row -> [ row.status, row.cells_called ] } }
+            assertAll(
+                // SoupX finds no marker genes among the few of the fixture and says so: the sample goes on
+                // with its raw counts, and the reason is in the bundle
+                { assert ambient(params.outdir) == [ [ 'PRJ043_S01', 'soupx', 'true', 'soupx_estimate_failed', '' ] ] },
+                { assert 'soupx_estimate_failed:PRJ043_S01' in QcBundle.manifest(params.outdir).warnings },
+                // decontX gives fractional counts, CellBender whole ones
+                { assert ambient(folder('decontx')) == [ [ 'PRJ043_S01', 'decontx', 'false', '', 'false' ] ] },
+                { assert ambient(folder('cellbender')) == [ [ 'PRJ043_S01', 'cellbender', 'false', '', 'true' ] ] },
+                { assert ambient(folder('none')) == [ [ 'PRJ043_S01', 'none', 'true', 'disabled', '' ] ] },
+                { assert 'ambient_not_run:PRJ043_S01:disabled' in QcBundle.manifest(folder('none')).warnings },
+                // One task of the method asked for and of no other
+                { assert workflow.trace.tasks().findAll { t -> t.name.contains(':REMOVE_AMBIENT:') }.collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] } == [ 'SC_SOUPX' ] },
+                { assert NextRun.processes(runs.decontx, 'COMPLETED') == ([ 'SC_DECONTX' ] + after_ambient).sort() },
+                { assert NextRun.processes(runs.none, 'COMPLETED') == ([ 'AMBIENT_SKIPPED' ] + after_ambient).sort() },
+                { assert NextRun.processes(runs.cellbender, 'COMPLETED') == ([ 'MAGIC_CELLBENDER' ] + after_ambient).sort() },
+                { runs.each { _method, run -> assert run.status == 0 && NextRun.processes(run, 'CACHED') == before_ambient } },
+                // The small summary has exactly these keys
+                { assert new groovy.json.JsonSlurper().parse(QcBundle.found(workDir, 'PRJ043_S01.ambient_summary.json').find { f -> f.text.contains('"disabled"') }) == [ capture_id: 'PRJ043_S01', method: 'none', skipped: true, skip_reason: 'disabled', warnings: [] ] },
+                // The same run once more: MultiQC alone, whose input names the run
+                { assert again.status == 0 && NextRun.processes(again, 'COMPLETED') == [ 'MULTIQC' ] },
+                { assert NextRun.processes(again, 'CACHED') == ([ 'AMBIENT_SKIPPED' ] + before_ambient + after_ambient - 'MULTIQC').sort() },
+                { assert [ params.outdir, folder('decontx'), folder('none'), folder('cellbender') ].every { outdir -> sample(outdir) == [ 'ok', '200' ] } },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

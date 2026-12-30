@@ -1,0 +1,96 @@
+import groovy.json.JsonSlurper
+
+// Real runs of Cell Ranger, which need the local vendor image and, for the first one, an NVIDIA GPU
+// with Docker's GPU support. nf-test.config leaves this file out unless MAGIC_VENDOR_TESTS is set:
+//   MAGIC_VENDOR_TESTS=1 nf-test test --profile +docker,gpu tests/workstation.nf.test
+// No output tree is snapshotted; pipeline_info/ holds the versions.yml content.
+nextflow_pipeline {
+
+    name "Test the Cell Ranger route in the vendor image"
+    script "../main.nf"
+    tag "pipeline"
+    tag "cellranger_vendor"
+    tag "gpu"
+
+    def vendor = 'ghcr.io/magic-analytics/cellranger:11.0.0-1'
+    // The fixture's Cell Ranger table with another chemistry in the last column
+    def tableWith = { String chemistry, Object dir ->
+        def table = new File(FixtureTables.copy('input/cellranger_auto.csv', dir, 'pbmc_tiny'))
+        table.text = table.text.replaceAll(/,auto\n/, ",${chemistry}\n")
+        return table.path
+    }
+
+    test("two samples on the GPU: from reads to the QC bundle") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.copy('input/cellranger_auto.csv', outputDir, 'pbmc_tiny')
+                aligner            = 'cellranger'
+                starsolo_whitelist = null
+                skip_kraken        = true
+                use_gpu            = true
+            }
+        }
+        then {
+            assert workflow.success
+            def outdir = new File(params.outdir)
+            def samples = [ 'PRJ043_S01', 'PRJ043_S02' ]
+            def rows = QcBundle.table(outdir, 'samples')
+            def command = new File(QcBundle.one(workDir, 'PRJ043_S01.web_summary.html').parentFile, '.command.run').text
+            def mqc = QcBundle.rows(new File(outdir, 'multiqc/multiqc_data/multiqc_cellranger_metrics_table.txt'))
+            assertAll(
+                // The vendor image, without a network
+                { assert command.contains(" --network none ") && command.contains(" ${vendor} ") },
+                // Every cell of the truth table is called, and at most a few background barcodes beside them
+                { samples.each { s ->
+                    def called = QcBundle.cells(workDir, s).collect { cell -> cell.barcode - '-1' }
+                    def truth = SoloOutput.truth(s, 'cell')
+                    assert truth.count { barcode -> !(barcode in called) } <= 5 && called.size() <= 240
+                } },
+                { assert rows.every { row -> row.status == 'ok' && row.cells_kept.toInteger() >= 185 } },
+                { assert QcBundle.table(outdir, 'captures').collect { row -> [ row.source, row.chemistry_declared, row.chemistry_detected ] }.unique() == [ [ 'cellranger', 'auto', '10x_3p' ] ] },
+                { assert QcBundle.table(outdir, 'doublets').collect { row -> row.device }.unique() == [ 'gpu' ] },
+                // Too few cells for SOLO on the GPU too
+                { samples.each { s -> assert "solo_low_cells_fallback_scrublet:${s}".toString() in QcBundle.manifest(outdir).warnings } },
+                { assert new JsonSlurper().parse(QcBundle.one(workDir, 'PRJ043_S01.ambient_summary.json')).settings.device == 'gpu' },
+                { assert new File(outdir, 'primary/web_summaries').list().sort() == [ 'PRJ043_S01.html', 'PRJ043_S02.html' ] },
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info', 'primary', 'secondary' ] },
+                { assert mqc.collect { row -> row.Sample } == samples && mqc.every { row -> row.chemistry_detected == '10x_3p' && row.pct_valid_barcodes.toDouble() > 95 } },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('cellranger: 11.0.0') }
+            )
+        }
+    }
+
+    // The input table is wrong, so the run fails: the capture is no dropped sample
+    [
+        [ '10x_5p', 'a generic chemistry that the detection contradicts',
+          "Capture PRJ043_S01: the input table declares chemistry 10x_5p, but Cell Ranger detected Single Cell 3' v3 (polyA) (10x_3p)." ],
+        [ '10x_3p_v2', 'a wrong version, which Cell Ranger runs to the end with few valid barcodes',
+          'Capture PRJ043_S01: under the declared chemistry 10x_3p_v2, forced as SC3Pv2, Cell Ranger found a valid-barcode fraction of 0.0' ],
+    ].each { chemistry, what, sentence ->
+        test("${chemistry} declared on 3' v3 reads - ${what}") {
+            when {
+                params {
+                    outdir             = "$outputDir"
+                    input              = tableWith(chemistry, outputDir)
+                    aligner            = 'cellranger'
+                    starsolo_whitelist = null
+                    skip_kraken        = true
+                }
+            }
+            then {
+                def text = (workflow.stdout + workflow.stderr).join('\n')
+                def counts = workflow.trace.tasks().findAll { t -> t.name.contains(':CELLRANGER_COUNT ') }
+                assert workflow.failed
+                assertAll(
+                    { assert text.contains(sentence) || text.contains(sentence.replace('PRJ043_S01', 'PRJ043_S02')) },
+                    { assert text.contains('terminated with an error exit status (65)') },
+                    // Not repeated, and nothing goes on
+                    { assert counts.collect { t -> t.name }.unique().size() == counts.size() && counts.size() <= 2 },
+                    { assert !workflow.trace.tasks().any { t -> t.name.contains(':MAGIC_INGEST_MATRICES') } },
+                    { assert !new File(params.outdir, 'pipeline_info/failed_samples.tsv').exists() }
+                )
+            }
+        }
+    }
+}

@@ -134,6 +134,7 @@ figures:
     width: 7 # placeholder
     height: 6 # placeholder
     max_points: 200000 # placeholder
+    max_samples: 12 # placeholder
     bin_above: 1000000 # placeholder
     bins: 400 # placeholder
   qc_violin:

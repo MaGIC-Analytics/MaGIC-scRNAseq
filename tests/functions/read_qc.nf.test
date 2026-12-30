@@ -38,6 +38,28 @@ nextflow_function {
         }
     }
 
+    // FastQC, the screen and what --save_qc_files publishes take their names from these IDs, so the
+    // libraries of one capture never collide
+    test("captureLibraries - the four libraries of one capture have IDs of their own") {
+        function "captureLibraries"
+        when {
+            function {
+                """
+                input[0] = [ id: 'PRJ042_S03', chemistry: 'auto', aligner: 'cellranger', pool_type: 'none' ]
+                input[1] = [ 'gex', 'csp', 'vdj_t', 'vdj_b' ].collect { modality ->
+                    [ sample: 'PRJ042_S03', modality: modality, chemistry: 'auto', feature_ref: null, capture: null,
+                      lanes: [ [ row: 1, fastq_1: '/data/' + modality + '_R1.fastq.gz', fastq_2: '/data/' + modality + '_R2.fastq.gz' ] ] ]
+                }
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.collect { item -> item[0].id } == [ 'PRJ042_S03_gex', 'PRJ042_S03_csp', 'PRJ042_S03_vdj_t', 'PRJ042_S03_vdj_b' ]
+            assert function.result.collect { item -> item[1][0].toString() } == [ 'gex', 'csp', 'vdj_t', 'vdj_b' ].collect { modality -> "/data/${modality}_R1.fastq.gz".toString() }
+        }
+    }
+
     test("captureLibraries - a capture of the capture column keeps its ID in the library ID") {
         function "captureLibraries"
         when {

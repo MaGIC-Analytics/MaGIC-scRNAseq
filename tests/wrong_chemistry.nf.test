@@ -1,0 +1,65 @@
+// A STARsolo capture whose reads do not fit the declared chemistry, without stub: the whitelist of
+// another chemistry, and a read 1 that ends before the UMI does. The ingestion stops such a capture
+// with exit status 65: the task is not repeated, the run ends with its sentence, and the capture is
+// no dropped sample. pipeline_info/ holds the collated versions.yml content of a run that
+// ends well, so these runs have none.
+nextflow_pipeline {
+
+    name "Test a chemistry that does not fit the reads"
+    script "../main.nf"
+    tag "pipeline"
+    tag "wrong_chemistry"
+
+    def stopped = { wf, Object outdir, String capture, String share ->
+        def text = (wf.stdout + wf.stderr).join('\n')
+        def ingestion = wf.trace.tasks().findAll { t -> t.name.contains(':MAGIC_INGEST_MATRICES ') }
+        assert wf.failed && wf.exitStatus != 0
+        assertAll(
+            // The sentence and the exit status are in what the user sees
+            { assert text.contains("only ${share}% of the reads have a barcode of the whitelist for the declared chemistry 10x_3p_v3 (at least 50% expected); check the chemistry column and the whitelist.") },
+            { assert text.contains("MAGIC_INGEST_MATRICES (${capture})'") && text.contains('terminated with an error exit status (65)') },
+            // One attempt per capture, and nothing goes on from it
+            { assert ingestion.findAll { t -> t.name.endsWith("(${capture})") }.size() == 1 },
+            { assert !wf.trace.tasks().any { t -> t.name =~ /SC_SAMPLES|MAGIC_SC_QC|SC_QCBUNDLE/ } },
+            { assert !new File(outdir.toString(), 'pipeline_info/failed_samples.tsv').exists() },
+            { assert !new File(outdir.toString(), 'secondary').exists() }
+        )
+        return true
+    }
+
+    test("a whitelist that holds none of the barcodes") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = FixtureTables.write('one_sample.csv', [ 'sample,fastq_1,fastq_2,chemistry',
+                    "PRJ043_S01,${FixtureTables.path('fastq/PRJ043_S01_S1_L001_R1_001.fastq.gz', 'pbmc_tiny')},${FixtureTables.path('fastq/PRJ043_S01_S1_L001_R2_001.fastq.gz', 'pbmc_tiny')},10x_3p_v3".toString() ], outputDir)
+                starsolo_whitelist = new File('tests/fixtures/starsolo_whitelists/one_column.txt').canonicalPath
+                skip_kraken        = true
+            }
+        }
+        then {
+            assert stopped(workflow, params.outdir, 'PRJ043_S01', '0')
+        }
+    }
+
+    test("read 1 cut to 20 bases, below barcode and UMI") {
+        when {
+            def cut = new File("${outputDir}/../tables/PRJ043_S01_S1_L001_R1_001.fastq.gz")
+            cut.parentFile.mkdirs()
+            new java.util.zip.GZIPOutputStream(new FileOutputStream(cut)).withWriter { writer ->
+                new java.util.zip.GZIPInputStream(new FileInputStream(FixtureTables.path('fastq/PRJ043_S01_S1_L001_R1_001.fastq.gz', 'pbmc_tiny'))).eachLine { line, number ->
+                    writer << (number % 2 == 0 ? line.take(20) : line) + '\n'
+                }
+            }
+            params {
+                outdir      = "$outputDir"
+                input       = FixtureTables.write('cut_read_1.csv', [ 'sample,fastq_1,fastq_2,chemistry',
+                    "PRJ043_S01,${cut.canonicalPath},${FixtureTables.path('fastq/PRJ043_S01_S1_L001_R2_001.fastq.gz', 'pbmc_tiny')},10x_3p_v3".toString() ], outputDir)
+                skip_kraken = true
+            }
+        }
+        then {
+            assert stopped(workflow, params.outdir, 'PRJ043_S01', '0')
+        }
+    }
+}

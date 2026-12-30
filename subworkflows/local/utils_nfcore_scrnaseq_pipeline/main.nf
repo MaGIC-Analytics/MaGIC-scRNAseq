@@ -498,6 +498,188 @@ def fastqcSampleNames(library_id, lane_count) {
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS: from captures to samples
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+//
+// The captures of --input that this version cannot analyse, as [ capture ID: what is not supported ].
+// The start-up refuses a run that has one.
+//
+def unsupportedCaptures(captures) {
+    def captures_of = [:].withDefault { _sample -> [] }
+    captures.each { capture_meta, libraries ->
+        libraries.collect { lib -> lib.sample }.unique().each { sample -> captures_of[sample] << capture_meta.id }
+    }
+    return captures.collectEntries { capture_meta, libraries ->
+        def others = libraries.collect { lib -> lib.modality }.unique().findAll { modality -> !(modality in [ 'gex', 'parse_wt' ]) }
+        def subject = null
+        if (capture_meta.chemistry in parseChemistries() || libraries.any { lib -> lib.modality == 'parse_wt' }) {
+            subject = 'Parse libraries are'
+        } else if (capture_meta.pool_type != 'none') {
+            subject = "splitting a pool (${capture_meta.pool_type}) into its samples is"
+        } else if (capture_meta.chemistry == '10x_flex') {
+            subject = '10x Flex libraries are'
+        } else if (others) {
+            subject = "${others.join(', ')} libraries are"
+        } else if (libraries.any { lib -> captures_of[lib.sample].size() > 1 }) {
+            subject = 'merging the captures of one sample is'
+        }
+        [ (capture_meta.id): subject ? "${subject} not supported in this version".toString() : null ]
+    }.findAll { _id, reason -> reason != null }
+}
+
+//
+// The lanes of a capture for Cell Ranger: [ modalities, read 1 files, read 2 files ], one entry per
+// lane, library by library in the order of --input
+//
+def cellrangerLanes(libraries) {
+    def lanes = libraries.collectMany { lib -> lib.lanes.collect { lane -> [ lib.modality, fastqFile(lane.fastq_1), fastqFile(lane.fastq_2) ] } }
+    return [ 0, 1, 2 ].collect { column -> lanes.collect { lane -> lane[column] } }
+}
+
+//
+// The figures of Cell Ranger's metrics.json files as the text of a MultiQC table, one row per
+// capture; shares are in percent, and a figure the file lacks is empty
+//
+def cellrangerTable(figures) {
+    def counts = [ 'cells', 'mean_reads_per_cell', 'median_genes_per_cell', 'median_umi_counts_per_cell', 'number_of_reads' ]
+    def shares = [ 'valid_barcodes', 'sequencing_saturation', 'mapped_to_genome', 'confidently_mapped_to_transcriptome', 'confidently_mapped_reads_in_cells' ]
+    def rows = figures.collect { capture ->
+        def values = (capture.cell_calling ?: [:]) + (capture.alignment ?: [:])
+        [ capture.capture_id, capture.chemistry_detected ?: '' ] +
+            counts.collect { key -> values[key] == null ? '' : values[key] } +
+            shares.collect { key -> values[key] == null ? '' : String.format(Locale.ROOT, '%.2f', values[key].toDouble() * 100) }
+    }
+    return ([ [ 'capture', 'chemistry_detected' ] + counts + shares.collect { key -> "pct_${key}" } ] + rows).collect { row -> row.join('\t') }.join('\n') + '\n'
+}
+
+//
+// A row of --input_matrices as the ingestion takes it: [ format, filtered, raw, velocity ], each
+// matrix a path or []
+//
+def matrixSource(row) {
+    return [ row.format.toString() ] + [ 'filtered_matrix', 'raw_matrix', 'velocity_matrix' ].collect { column ->
+        def value = row.get(column)
+        textValue(value) ? (value instanceof Path ? value : file(value.toString())) : []
+    }
+}
+
+//
+// The ambient-RNA step of a capture: [ method, reason ]. method is cellbender, soupx, decontx or
+// none, and reason says why there is none:
+//
+//   disabled                  : --ambient_method none
+//   default_skipped_chemistry : auto on 10x Flex, whose probes carry little ambient RNA
+//   no_raw_matrix             : the method needs an unfiltered object and the capture has none
+//
+// auto gives CellBender to 10x 3' and 5' captures (auto and unknown chemistry included) and decontX
+// to Parse captures. A method that is asked for by name is applied to every capture it can run on;
+// decontX can do without the unfiltered object.
+//
+def resolveAmbient(ambient_method, chemistry, has_unfiltered) {
+    def asked = textValue(ambient_method) ?: 'auto'
+    def kind  = textValue(chemistry) ?: 'auto'
+    if (!(asked in [ 'auto', 'cellbender', 'soupx', 'decontx', 'none' ])) {
+        error("--ambient_method '${idText(asked)}' is not one of auto, cellbender, soupx, decontx, none")
+    }
+    if (asked == 'none') {
+        return [ method: 'none', reason: 'disabled' ]
+    }
+    if (asked == 'auto' && kind == '10x_flex') {
+        return [ method: 'none', reason: 'default_skipped_chemistry' ]
+    }
+    def method = asked != 'auto' ? asked : (kind in parseChemistries() ? 'decontx' : 'cellbender')
+    if (method != 'decontx' && !has_unfiltered) {
+        return [ method: 'none', reason: 'no_raw_matrix' ]
+    }
+    return [ method: method, reason: null ]
+}
+
+//
+// Join two channels of the outputs of different processes on their whole meta map, every item of
+// which must have its counterpart. An item without one stops the run, as join(failOnMismatch: true)
+// does, but not when a task has failed already: the channels then end early, and that operator would
+// stop the run a second time and with it the tasks of the other captures, which are to finish.
+//
+def joinCaptures(ch_left, ch_right) {
+    return ch_left
+        .join(ch_right, remainder: true, failOnDuplicate: true)
+        .filter { item -> !item.contains(null) || unmatched(item[0]) }
+}
+
+//
+// The same where ch_right may lack an item: [] takes its place. An item of ch_right without one in
+// ch_left stops the run.
+//
+def joinOptional(ch_left, ch_right) {
+    return ch_left
+        .join(ch_right, remainder: true, failOnDuplicate: true)
+        .filter { item -> item[1] != null || unmatched(item[0]) }
+        .map { item -> item[-1] == null ? item[0..-2] + [ [] ] : item }
+}
+
+//
+// An item without its counterpart: false once the run is ending on a failed task, an error
+// otherwise. The channel of a process whose last task fails ends a moment before the run is marked
+// as ending, so the mark is waited for.
+//
+def unmatched(meta) {
+    def ending = (1..100).any { _attempt ->
+        def marked = runIsEnding { -> nextflow.Global.session }
+        if (!marked) {
+            sleep(100)
+        }
+        marked
+    }
+    if (!ending) {
+        error("'${meta.id}' has no counterpart in a join of two steps' results: ${meta}")
+    }
+    return false
+}
+
+//
+// Whether the run is ending on a failed task, by the session that the closure gives. The session is
+// internal to Nextflow: if it cannot be read, the answer is no, so that a mismatch is still reported.
+//
+def runIsEnding(session_of) {
+    try {
+        def session = session_of.call()
+        return session.isCancelled() || session.isAborted()
+    } catch (Throwable _error) {
+        return false
+    }
+}
+
+//
+// The sample definition of a capture for SC_SAMPLES: one map per sample it holds cells from, its
+// keys in one fixed order and the list sorted, so that the task hash is the same on every run
+//
+def sampleDefinition(capture_meta, samples) {
+    return samples.collect { sample -> sample.toString() }.unique().sort().collect { sample ->
+        [ sample: sample, capture_id: capture_meta.id.toString(), pool_id: null ]
+    }
+}
+
+//
+// The sample_meta of a capture that is one sample: [ id, chemistry ]. The chemistry is the one in the
+// capture's metrics.json (detected by Cell Ranger, the generic form of the declared one for
+// STARsolo), else the declared one.
+//
+def sampleMeta(capture_meta, samples, metrics) {
+    def detected = readJson(metrics).chemistry_detected
+    return [ id: samples[0].toString(), chemistry: detected && detected != 'unknown' ? detected.toString() : capture_meta.chemistry ]
+}
+
+//
+// The content of a small JSON file
+//
+def readJson(path) {
+    return new groovy.json.JsonSlurperClassic().parseText(path.text)
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     FUNCTIONS: references and site assets
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
@@ -987,6 +1169,22 @@ def startupProblems(pipeline_params, tables) {
         }
     }
 
+    // Captures this version cannot analyse: they stop the run instead of being half analysed
+    unsupportedCaptures(captures).each { capture_id, reason ->
+        errors << "--input: capture '${idText(capture_id)}': ${reason}"
+    }
+
+    // ---- A sample keeps at least one cell; the schema says so too, and can be switched off
+    if (pipeline_params.min_cells_per_sample != null && pipeline_params.min_cells_per_sample.toString().toInteger() < 1) {
+        errors << "--min_cells_per_sample ${pipeline_params.min_cells_per_sample} is below 1: a sample without cells cannot go on"
+    }
+
+    // ---- Ambient RNA: the denoised counts are those of the aligner's cells, to which the doublet
+    // calls and the cell QC are keyed
+    if (pipeline_params.cellbender_use_called_cells == false) {
+        errors << "--cellbender_use_called_cells false is not supported yet: the denoised counts would hold other cells than the aligner called, and the doublet calls and the cell QC are made on the aligner's cells"
+    }
+
     // ---- Species: --species, else the --genome entry; no default
     def species = resolveSpecies(pipeline_params)
     if (!species) {
@@ -1087,6 +1285,35 @@ def startupProblems(pipeline_params, tables) {
             if (!textValue(row.assignments)) {
                 errors << "--input_matrices row ${row.row}: the delivery '${idText(pool)}' is hashed (" + (hto_map ? "--sample_map has hto rows for it" : "its hto_matrix is filled") + "), but its assignments cell is empty: give Cell Ranger's assignment_confidence_table.csv"
             }
+        }
+    }
+    // Deliveries this version cannot take: they stop the run instead of being half analysed
+    matrix_rows.each { row ->
+        def where = "--input_matrices row ${row.row}"
+        def delivery = textValue(row.sample)
+        def pool_type = pool_types.get(delivery)
+        def hashed = pool_type == 'hto' || textValue(row.hto_matrix)
+        if (hashed) {
+            errors << "${where}: the delivery '${idText(delivery)}' is hashed, and splitting a hashed pool into its samples is not supported in this version"
+        }
+        if (!hashed && textValue(row.assignments)) {
+            errors << "${where}: assignments is filled, and splitting a hashed pool into its samples is not supported in this version"
+        }
+        if (!hashed && pool_type && pool_type != 'parse_well') {
+            errors << "${where}: the delivery '${idText(delivery)}' is a pool of --sample_map (${idText(pool_type)}), and splitting a pool into its samples is not supported in this version"
+        }
+        if (textValue(row.adt_matrix)) {
+            errors << "${where}: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone"
+        }
+        if (textValue(row.format) == 'parse_dge') {
+            errors << "${where}: format parse_dge (a Parse DGE_filtered folder) is not supported in this version"
+        }
+        if (textValue(row.vdj_dir)) {
+            errors << "${where}: vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyse the gene expression alone"
+        }
+        // auto needs to know what the matrix comes from; a 10x .h5 or MTX folder says so itself
+        if (textValue(row.raw_matrix) && textValue(row.format) in [ 'h5ad', 'counts_tsv' ] && (textValue(row.chemistry) ?: 'unknown') == 'unknown' && (textValue(pipeline_params.ambient_method) ?: 'auto') == 'auto') {
+            errors << "${where}: --ambient_method auto cannot choose a method for a ${row.format} delivery with a raw_matrix and an unknown chemistry: fill the chemistry cell, or name the method (--ambient_method cellbender, soupx, decontx or none)"
         }
     }
     if (matrix_mode && map_rows.any { m -> textValue(m.demux_type) == 'parse_well' }) {

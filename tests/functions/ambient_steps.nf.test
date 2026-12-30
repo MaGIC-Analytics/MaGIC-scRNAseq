@@ -1,0 +1,42 @@
+// The ambient-RNA step of a capture for every --ambient_method, every chemistry of the two input
+// tables, with and without an unfiltered object. The table is written out, not computed.
+nextflow_workflow {
+
+    name "Test the ambient-RNA step of a capture"
+    script "./ambient_steps.nf"
+    workflow "AMBIENT_STEPS"
+    tag "functions"
+    tag "ambient_steps"
+
+    test("every method, chemistry and kind of capture") {
+        when {
+            workflow {
+                """
+                input[0] = [ '10x_3p', '10x_3p_v2', '10x_3p_v3', '10x_3p_v4', '10x_5p', '10x_5p_v2', '10x_5p_v3', 'auto', 'unknown',
+                             '10x_flex', 'parse_v1', 'parse_v2', 'parse_v3', 'parse_v4' ]
+                """
+            }
+        }
+        then {
+            def tenx  = [ '10x_3p', '10x_3p_v2', '10x_3p_v3', '10x_3p_v4', '10x_5p', '10x_5p_v2', '10x_5p_v3', 'auto', 'unknown' ]
+            def flex  = [ '10x_flex' ]
+            def parse = [ 'parse_v1', 'parse_v2', 'parse_v3', 'parse_v4' ]
+            // [ method, chemistries, with an unfiltered object, without one ]
+            def table = [
+                [ 'auto',       tenx,                'cellbender',                     'none no_raw_matrix' ],
+                [ 'auto',       flex,                'none default_skipped_chemistry', 'none default_skipped_chemistry' ],
+                [ 'auto',       parse,               'decontx',                        'decontx' ],
+                [ 'cellbender', tenx + flex + parse, 'cellbender',                     'none no_raw_matrix' ],
+                [ 'soupx',      tenx + flex + parse, 'soupx',                          'none no_raw_matrix' ],
+                [ 'decontx',    tenx + flex + parse, 'decontx',                        'decontx' ],
+                [ 'none',       tenx + flex + parse, 'none disabled',                  'none disabled' ],
+            ]
+            def expected = table.collectMany { method, chemistries, with_unfiltered, without ->
+                chemistries.collectMany { chemistry -> [ "${method} ${chemistry} unfiltered: ${with_unfiltered}".toString(), "${method} ${chemistry} filtered_only: ${without}".toString() ] }
+            }
+            assert workflow.success
+            assert expected.size() == 5 * 14 * 2
+            assert workflow.out.steps.sort() == expected.sort()
+        }
+    }
+}

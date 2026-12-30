@@ -1,0 +1,62 @@
+// The Cell Ranger route as a stub run. A stub task starts its process's container, and the vendor
+// image is in no registry: the pipeline's own configuration gives the CELLRANGER_* processes a small
+// public image in a stub run, and in a real run the image the modules name. The real runs are in
+// tests/workstation.nf.test. No output tree is snapshotted; pipeline_info/ holds the versions.yml
+// content.
+nextflow_pipeline {
+
+    name "Test the Cell Ranger route"
+    script "../main.nf"
+    tag "pipeline"
+    tag "cellranger"
+
+    def vendor = 'ghcr.io/magic-analytics/cellranger:11.0.0-1'
+    def small = 'community.wave.seqera.io/library/python:3.14.5--de7566bbce1bfa41'
+
+    test("two samples, chemistry auto, with every published file - stub") {
+        options "-stub"
+        when {
+            params {
+                outdir               = "$outputDir"
+                input                = FixtureTables.copy('input/cellranger_auto.csv', outputDir, 'pbmc_tiny')
+                aligner              = 'auto'
+                starsolo_whitelist   = null
+                skip_kraken          = true
+                save_bam             = true
+                save_align_intermeds = true
+                save_reference       = true
+            }
+        }
+        then {
+            assert workflow.success
+            def outdir = new File(params.outdir)
+            def samples = [ 'PRJ043_S01', 'PRJ043_S02' ]
+            // The launch script of every task of the vendor aligner
+            def launched = []
+            new File(workDir.toString()).eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                if (f.name == '.command.run' && f.readLines().any { line -> line.contains('name: ') && line.contains(':CELLRANGER_') }) {
+                    launched << f.text
+                }
+            }
+            def configured = new File('conf/modules.config').text
+            assertAll(
+                { assert workflow.trace.tasks().count { t -> t.name.contains(':PREPARE_SC_REFERENCE:CELLRANGER_BUILDREF ') } == 1 },
+                { assert workflow.trace.tasks().count { t -> t.name.contains(':CELLRANGER_COUNT ') } == 2 },
+                { assert !workflow.trace.tasks().any { t -> t.name.contains('STAR_') } },
+                // The small image, without a network, and never the vendor's
+                { assert launched.size() == 3 },
+                { assert launched.every { text -> text.contains(" --network none ") && text.contains(" ${small} ") && !text.contains(vendor) } },
+                // The image of a real run is the one the modules name
+                { assert configured.contains("workflow.stubRun ? '${small}' : '${vendor}'") },
+                { [ 'buildref', 'count' ].each { tool -> assert new File("modules/magic/cellranger/${tool}/main.nf").text.contains("container \"${vendor}\"") } },
+                // Published: the web summaries always, BAM files, matrices and the reference on request
+                { assert outdir.list().sort() == [ 'align_matrices', 'alignments', 'multiqc', 'pipeline_info', 'primary', 'reference', 'secondary' ] },
+                { assert QcBundle.tree(new File(outdir, 'primary')) == samples.collect { s -> "web_summaries/${s}.html".toString() } },
+                { assert new File(outdir, 'alignments').list().sort() == samples.collectMany { s -> [ "${s}.bam".toString(), "${s}.bam.bai".toString() ] } },
+                { assert new File(outdir, 'align_matrices').list().sort() == samples.collectMany { s -> [ 'filtered', 'raw' ].collect { kind -> "${s}.${kind}_feature_bc_matrix.h5".toString() } } },
+                { assert new File(outdir, 'reference/cellranger/reference.json').isFile() },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('CELLRANGER_COUNT:') }
+            )
+        }
+    }
+}

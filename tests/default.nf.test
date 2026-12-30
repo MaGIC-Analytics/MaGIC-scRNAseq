@@ -1,10 +1,10 @@
 // The test profile as it is, without stub: the real tiny fixture passes every start-up check, the
 // reference is prepared, the reads go through FastQC, the contaminant screen (the sarscov2 test
-// database of the profile) and STARsolo, and the run ends after MultiQC, which it says in its log.
-// tests/starsolo.nf.test looks at the counts and the cells. Assertions
-// are on specific paths and values; nothing snapshots the output tree. The table is a copy with
-// resolved paths (tests/lib/FixtureTables.groovy), because its paths are relative to the fixture
-// folder.
+// database of the profile) and STARsolo, and the cells of both samples through ambient removal,
+// doublet calling and the cell QC to the bundle and MultiQC. tests/starsolo.nf.test looks at the
+// counts. Assertions are on specific paths and values, and on the file names of the published tree;
+// nothing snapshots it. The table is a copy with resolved paths (tests/lib/FixtureTables.groovy),
+// because its paths are relative to the fixture folder.
 nextflow_pipeline {
 
     name "Test pipeline"
@@ -23,21 +23,71 @@ nextflow_pipeline {
 
         then {
             def outdir = new File(params.outdir)
+            def samples = [ 'PRJ043_S01', 'PRJ043_S02' ]
             def report = new File(outdir, 'multiqc/multiqc_report.html')
+            def mqc = { name -> QcBundle.rows(new File(outdir, "multiqc/multiqc_data/${name}")) }
+            def command = { name -> new File(QcBundle.one(workDir, name).parentFile, '.command.sh').text }
+            def manifest = QcBundle.manifest(outdir)
+            def bundle = QcBundle.folder(outdir)
+            def rows = QcBundle.table(outdir, 'samples').collectEntries { row -> [ (row.sample): row ] }
             assert workflow.success
             assertAll(
                 // log lines are in the run's own log, not in workflow.stdout
-                { assert new File("${metaDir}/nextflow.log").text.contains('no analysis step exists in this version yet, so the run ends after the start-up checks, the reference preparation, read QC, contaminant screen and STARsolo alignment (--aligner starsolo) of a run from FASTQ files, and MultiQC') },
-                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
+                { assert new File("${metaDir}/nextflow.log").text.contains('a run from FASTQ files or matrices ends after the quality control of each sample, its bundle and MultiQC') },
+                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info', 'secondary' ] },
                 { assert report.isFile() && report.text.contains('MaGIC scRNA-seq QC report') },
                 { assert new File(outdir, 'multiqc/multiqc_data/multiqc_data.json').isFile() },
                 // pipeline_info/software_versions.yml: the pipeline and Nextflow versions, and those
-                // of the reference preparation
+                // of the reference preparation and the analysis
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('magic/scrnaseq: v0.1.0dev') },
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('star: 2.7.11b') },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('cellbender: ') },
                 // One STARsolo task per sample, and both samples in the report's STAR data
                 { assert workflow.trace.tasks().count { t -> t.name.contains(':QUANTIFY_STARSOLO:STAR_STARSOLO ') } == 2 },
-                { assert new File(outdir, 'multiqc/multiqc_data/multiqc_star.txt').readLines().drop(1).collect { line -> line.split('\t')[0] }.sort() == [ 'PRJ043_S01', 'PRJ043_S02' ] }
+                { assert mqc('multiqc_star.txt').collect { row -> row.Sample }.sort() == samples }
+            )
+            // The cells: each sample has the 200 cells of the fixture's truth table; the few that fail
+            // are outliers of its own medians
+            assertAll(
+                { samples.each { s ->
+                    assert QcBundle.cells(workDir, s).collect { cell -> cell.barcode }.sort() == SoloOutput.truth(s, 'cell')
+                    assert rows[s].status == 'ok' && rows[s].cells_called == '200'
+                    assert rows[s].cells_kept.toInteger() >= 185
+                } },
+                { assert QcBundle.table(outdir, 'ambient').collect { row -> [ row.capture_id, row.method, row.skipped ] } == samples.collect { s -> [ s, 'cellbender', 'false' ] } },
+                { assert QcBundle.table(outdir, 'captures').collect { row -> [ row.source, row.species, row.chemistry_declared, row.chemistry_detected ] }.unique() == [ [ 'starsolo', 'human', '10x_3p_v3', '10x_3p' ] ] },
+                // The transgene is the one exogenous gene and stays out of the preliminary markers
+                { assert QcBundle.cells(workDir, 'PRJ043_S01').count { cell -> cell.pct_counts_exogenous.toDouble() > 0 } == 67 },
+                { assert !QcBundle.table(outdir, 'markers').any { row -> row.gene_id == 'uvGFP' } },
+                // Nothing of the sample objects is published
+                { assert !QcBundle.tree(outdir).any { name -> name.endsWith('.sample.h5ad') || name.endsWith('.filtered.h5ad') } }
+            )
+            // The options that reach the tasks: those of the parameters first, then the profile's
+            assertAll(
+                { assert command('PRJ043_S01.ambient_summary.json').contains('"""--fpr 0.01 --epochs 10 --cellbender_use_called_cells true --seed 42 --low-count-threshold 1 --expected-cells 200 --total-droplets-included 300"""') },
+                { assert command('PRJ043_S01.qc_summary.json').contains('"""--assay_type scrna --qc_nmads 5.0 --qc_min_counts 50 --qc_min_genes 10 --qc_max_mito 60.0 --doublet_action filter --min_cells_per_sample 50 --exclude_exogenous_hvg true --seed 42"""') },
+                { assert command('PRJ043_S01.metrics.json').contains('"""--source starsolo --species human --chemistry 10x_3p_v3"""') }
+            )
+            // The bundle: its manifest, every file it lists, and exactly these files
+            def kinds = [ 'ambient', 'attrition', 'capture_metrics', 'captures', 'clusters', 'doublets', 'dropped_samples', 'markers', 'medians', 'metric_quantiles', 'samples', 'thresholds' ]
+            def figures = [ 'ambient', 'attrition', 'clusters', 'counts_genes', 'doublet_rates', 'doublet_scores', 'embedding_clusters', 'embedding_state', 'gates', 'metric_violins' ]
+            assertAll(
+                { assert new File(outdir, 'secondary').list() == [ 'magic_scrnaseq.qc_doublets' ] },
+                { assert manifest.schema_version == '1.2' && manifest.module == 'qc_doublets' && manifest.analysis_id == 'magic_scrnaseq' && manifest.status == 'ok' && manifest.status_reason == null },
+                { assert manifest.params.seed == 42 && manifest.params.max_sample_panels == 12 && manifest.params.max_plot_cells == 200000 },
+                { assert QcBundle.tree(bundle) == ([ 'data/magic_scrnaseq.checkpoint.h5ad', 'manifest.json' ] +
+                    figures.collectMany { kind -> [ 'pdf', 'png' ].collect { type -> "plots/magic_scrnaseq.${kind}.${type}".toString() } } +
+                    kinds.collect { kind -> "tables/magic_scrnaseq.${kind}.tsv".toString() }).sort() },
+                { assert manifest.artifacts.collect { artifact -> artifact.path }.every { name -> new File(bundle, name).isFile() } },
+                { assert manifest.artifacts.size() >= kinds.size() + figures.size() },
+                // Scrublet takes SOLO's place on the CPU; the warning names its capture
+                { samples.each { s -> assert "solo_cpu_fallback_scrublet:${s}".toString() in manifest.warnings } }
+            )
+            // MultiQC: the QC table, and no section for dropped samples where there is none
+            assertAll(
+                { assert mqc('multiqc_qc_samples_table.txt').collect { row -> [ row.Sample, row.status ] } == samples.collect { s -> [ s, 'ok' ] } },
+                { assert !new File(outdir, 'multiqc/multiqc_data/multiqc_failed_samples_table.txt').exists() },
+                { assert new File(outdir, 'pipeline_info/failed_samples.tsv').readLines().size() == 1 && new File(outdir, 'pipeline_info/failed_samples.tsv').text.startsWith('sample\tstage\treason\t') }
             )
         }
     }

@@ -1,9 +1,10 @@
 // Valid fixture tables refused or accepted by one run option: the feature reference, the STARsolo
 // whitelist and chemistry rules, the Flex probe set, the Parse kit, the references of a run from
 // FASTQ files, the contaminant screen, the entry modes and the analysis ID, the popV mode and the
-// popV ontology folder. Each start-up refusal asserts the one problem its option causes, and zero
-// tasks; the runs that pass are stub runs that write pipeline_info/ with its versions.yml files. Tables are copies with resolved paths
-// (tests/lib/FixtureTables.groovy). The placeholder Kraken folder of the fixtures stands for the
+// popV ontology folder. Each start-up refusal asserts the problem its option causes (beside the
+// refusal of an input that this version does not support, where the table has one), and zero tasks;
+// the runs that pass are stub runs that write pipeline_info/ with its versions.yml files. Tables
+// are copies with resolved paths (tests/lib/FixtureTables.groovy). The placeholder Kraken folder of the fixtures stands for the
 // database (tests/placeholder_kraken_db.config): the Bracken file check reads a local folder.
 nextflow_pipeline {
 
@@ -47,7 +48,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_S03': csp, vdj_t, vdj_b libraries are not supported in this version")
             assert err.contains("--input rows 2 (sample 'PRJ042_S03', modality csp): a csp library needs a feature reference: fill its feature_ref cell or give --feature_ref")
         }
     }
@@ -170,7 +173,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_P02': splitting a pool (flex_probe) into its samples is not supported in this version")
             assert err.contains('10x_flex libraries on Cell Ranger need a probe set: set --flex_probe_set (genome field flex_probe_set)')
         }
     }
@@ -189,7 +194,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_P03': Parse libraries are not supported in this version")
             assert err.contains('--parse_kit is required for a run from Parse FASTQ files (for example --parse_kit WT_mini)')
         }
     }
@@ -235,7 +242,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_S03': vdj_t libraries are not supported in this version")
             assert err.contains('vdj_t and vdj_b libraries on Cell Ranger need a V(D)J reference: set --cellranger_vdj_index (genome field cellranger_vdj_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built')
         }
     }
@@ -806,7 +815,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_P03': Parse libraries are not supported in this version")
             assert err.contains("--input rows 1 (sample 'PRJ042_P03', modality parse_wt): --aligner cellranger does not take Parse libraries; use --aligner splitpipe or auto")
         }
     }

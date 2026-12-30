@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "remove_ambient"
+description: |
+  Ambient RNA of each capture. The method comes from --ambient_method, the chemistry of the
+  capture and whether it has an unfiltered object: with auto, CellBender for 10x 3' and 5'
+  captures with an unfiltered object, decontX for Parse captures, none for 10x Flex and for
+  captures without an unfiltered object. A capture without a method gets a small summary that says
+  why, so that every capture has exactly one ambient summary.
+keywords:
+  - single-cell
+  - ambient rna
+  - cellbender
+  - soupx
+  - decontx
+components:
+  # the local module modules/local/ambient_skipped/, under the name nf-core lint derives from its
+  # process name
+  - ambient/skipped
+  - sc/cellbender
+  - sc/decontx
+  - sc/soupx
+  # functions included from utils_nfcore_scrnaseq_pipeline, under the names nf-core lint derives
+  - resolveambient
+input:
+  - ch_counts:
+      description: Channel [ capture_meta, filtered.h5ad, unfiltered.h5ad or [] ], capture_meta = [ id, chemistry, aligner, pool_type ]
+  - ambient_method:
+      description: The run's --ambient_method (auto, cellbender, soupx, decontx or none)
+output:
+  - denoised:
+      description: Channel [ capture_meta, denoised.h5ad ], the captures whose ambient step gave denoised counts
+  - summaries:
+      description: Channel [ capture_meta, ambient_summary.json ], one item per capture
+authors:
+  - "Molecular and Genomics Informatics Core (MaGIC)"
+maintainers:
+  - "Molecular and Genomics Informatics Core (MaGIC)"

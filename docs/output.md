@@ -6,11 +6,13 @@ This document describes the output produced by the pipeline. Most of the plots a
 
 The directories listed below will be created in the results directory after the pipeline has finished. All paths are relative to the top-level results directory.
 
-This version (0.1.0dev) has no analysis step yet: a run writes `multiqc/` and `pipeline_info/`,
-and a run from FASTQ files with the contaminant screen also `krona/`. Nothing else is published
-unless a `--save_*` option asks for it: `--save_reference` publishes the reference a run from
-FASTQ files prepares, `--save_qc_files` the FastQC, Kraken2 and Bracken files,
-`--save_align_intermeds` the aligner's matrices and `--save_bam` its BAM files.
+This version (0.1.0dev) ends after the quality control of each sample: a run from reads or matrices
+writes the QC bundle to `secondary/`, `multiqc/` and `pipeline_info/`; a run from FASTQ files with
+the contaminant screen also `krona/`, and one with Cell Ranger `primary/web_summaries/`. Nothing
+else is published unless a `--save_*` option asks for it: `--save_reference` publishes the reference
+a run from FASTQ files prepares, `--save_qc_files` the FastQC, Kraken2 and Bracken files,
+`--save_align_intermeds` the aligner's matrices and `--save_bam` its BAM files. The per-sample objects
+are not published.
 
 ## Pipeline overview
 
@@ -20,6 +22,8 @@ The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes d
 - [Read QC](#read-qc) - FastQC on every library of a run from FASTQ files (with `--save_qc_files`)
 - [Contaminant screen](#contaminant-screen) - Kraken2, Bracken and Krona on the cDNA read of each gene-expression library
 - [STARsolo](#starsolo) - Matrices and BAM files of captures aligned with STARsolo (with `--save_align_intermeds` and `--save_bam`)
+- [Cell Ranger](#cell-ranger) - Web summaries of captures aligned with Cell Ranger, and its matrices and BAM files (with `--save_align_intermeds` and `--save_bam`)
+- [Cell QC and doublets](#cell-qc-and-doublets) - The bundle of the quality control and the doublet calls of all samples
 - [MultiQC](#multiqc) - Aggregate report describing results and QC from the whole pipeline
 - [Pipeline information](#pipeline-information) - Report metrics generated during the workflow execution
 
@@ -46,6 +50,7 @@ The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes d
   - `exogenous_features.txt`: the exogenous feature IDs (added genes and `--exogenous_features`),
     without version, one per line.
   - `star/`: the STAR index, when one was built.
+  - `cellranger/`: the Cell Ranger reference, when one was built.
 
 </details>
 
@@ -133,6 +138,48 @@ each feature on its own, so the other `filtered/` folders can hold other barcode
 `--save_bam` no BAM is written at all. In MultiQC, STAR's section and the General Statistics
 table show the mapped reads per capture.
 
+### Cell Ranger
+
+<details markdown="1">
+<summary>Output files</summary>
+
+- `primary/web_summaries/`
+  - `<capture_id>.html`: Cell Ranger's own web summary of the capture.
+- `align_matrices/` (only with `--save_align_intermeds`)
+  - `<capture_id>.raw_feature_bc_matrix.h5`, `<capture_id>.filtered_feature_bc_matrix.h5`: the
+    matrices of all barcodes and of the called cells.
+- `alignments/` (only with `--save_bam`)
+  - `<capture_id>.bam`, `<capture_id>.bam.bai`: the aligned reads and their index.
+
+</details>
+
+`cellranger count` aligns, counts and calls the cells of each capture that uses Cell Ranger. Its main
+figures are a table in MultiQC.
+
+### Cell QC and doublets
+
+<details markdown="1">
+<summary>Output files</summary>
+
+- `secondary/<analysis_id>.qc_doublets/`
+  - `manifest.json`: the status of the bundle, its options, the list of its files and the warnings
+    of every step, each with the capture or sample it is about
+    (`<code>:<capture or sample>[:<detail>]`).
+  - `tables/<analysis_id>.<kind>.tsv`: `samples`, `attrition`, `thresholds`, `medians`,
+    `metric_quantiles`, `clusters`, `markers` and `dropped_samples` per sample; `ambient`,
+    `doublets`, `captures` and `capture_metrics` per capture.
+  - `plots/<analysis_id>.<kind>.png` and `.pdf`: the figures of the QC and the doublet calls.
+  - `data/<analysis_id>.checkpoint.h5ad`: every called cell with its QC metrics, gates, doublet calls and
+    `keep`, its preliminary cluster and embedding, without a count matrix.
+
+</details>
+
+The bundle is one per analysis and holds every sample, the dropped ones too. `keep` is the decision
+per cell: it passes every gate and, with `--doublet_action filter`, is no consensus doublet. The limit
+that was applied to each sample, and whether it came from the preset, an option or the sample's own
+distribution, is in `thresholds`. Clusters and embeddings are those of each sample alone, for
+looking at its quality, and are not the ones of the integrated cells. [docs/usage.md](usage.md#ambient-rna-doublets-and-cell-qc) describes the steps.
+
 ### MultiQC
 
 <details markdown="1">
@@ -155,6 +202,19 @@ Results generated by MultiQC collate pipeline QC from supported tools e.g. FastQ
 <summary>Output files</summary>
 
 - `pipeline_info/`
+  - `failed_samples.tsv`: one row per sample that the cell QC dropped, tab-separated; only its
+    header when no sample was dropped. Its columns, which readers take by header name:
+    - `sample`: the sample;
+    - `stage`: the step that dropped it (`qc`);
+    - `reason`: why (`too_few_cells`);
+    - `cells_called`: cells called by the aligner;
+    - `cells_qc_pass`: cells that pass every gate;
+    - `cells_kept`: those of them that are kept (with `--doublet_action filter`, no consensus doublet);
+    - `min_cells_per_sample`: the minimum that the sample misses;
+    - `largest_loss`: the gate that removed most cells;
+    - `largest_loss_cells`: the cells that this gate removed.
+
+    A run from reads or matrices that ends normally writes it; a run that fails does not.
   - Reports generated by Nextflow: `execution_report.html`, `execution_timeline.html`, `execution_trace.txt` and `pipeline_dag.dot`/`pipeline_dag.svg`.
   - Reformatted samplesheet files used as input to the pipeline: `samplesheet.valid.csv`.
   - Parameters used by the pipeline run: `params.json`.

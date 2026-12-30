@@ -9,7 +9,7 @@ description: |
   appended after the filter, with their records from the extra GTF or one generated gene,
   transcript and exon record each, and are never filtered. The final GTF gives the gene table
   (genes.tsv), the exogenous features (exogenous_features.txt: the added genes and the listed
-  ones, without version) and, for STARsolo, the STAR index. A given index (directory or .tar.gz)
+  ones, without version) and the index of each aligner of the run (STAR for STARsolo, Cell Ranger). A given index (directory or .tar.gz)
   is used as it is unless extra records are given; then it is built again and the log says so.
   When every aligner uses a given index nothing is filtered or built: the gene table comes from
   the given Cell Ranger reference's genes/genes.gtf(.gz) (found by the gene-table task), or else
@@ -20,8 +20,8 @@ description: |
   information line giving the count left out. When the table also serves Cell Ranger it is not
   cut, and genes the index lacks give a warning. Information lines go to log.info, warnings to
   log.warn. The subworkflow sets the comparison as meta keys of the gene-table task
-  (star_comparison, filter_in_memory), which its ext.args in conf/modules.config reads. A given Cell
-  Ranger reference is passed on; the subworkflow does not build one yet.
+  (star_comparison, filter_in_memory), which its ext.args in conf/modules.config reads. The Cell
+  Ranger reference is given or built from the same final FASTA and GTF as the STAR index.
 keywords:
   - reference
   - genome
@@ -35,6 +35,7 @@ components:
   - gtf/filter
   - transgene/append
   - gene/table
+  - cellranger/buildref
   - star/genomegenerate
   - untar
 input:
@@ -80,7 +81,7 @@ output:
   - star_index:
       description: Value channel, [ meta, STAR index directory ]; empty when no capture uses STARsolo
   - cellranger_index:
-      description: Value channel, the given Cell Ranger reference directory; empty otherwise
+      description: Value channel, the Cell Ranger reference directory, given or built; empty when no capture uses Cell Ranger
 authors:
   - "Molecular and Genomics Informatics Core (MaGIC)"
 maintainers:

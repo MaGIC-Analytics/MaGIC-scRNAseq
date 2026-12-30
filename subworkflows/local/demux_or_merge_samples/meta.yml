@@ -2,26 +2,36 @@
 name: "demux_or_merge_samples"
 description: |
   The boundary between captures and biological samples. Takes the per-capture channels, each item
-  keyed by its capture_meta, and emits one item per biological sample with its sample object. A
-  capture that holds one sample passes through; a pool is split by its assignments and the sample
-  map; a sample with cells from several captures is merged. No step writes a sample object yet:
-  the inputs are accepted and the output channel is empty.
+  keyed by its capture_meta, and emits one item per biological sample with its sample object: the
+  called cells with the denoised counts and the doublet calls attached. A capture that holds one
+  sample passes through. Pools and samples from several captures are not supported yet.
 keywords:
   - demultiplexing
   - samples
   - captures
-components: []
+components:
+  - sc/samples
+  # functions included from utils_nfcore_scrnaseq_pipeline, under the names nf-core lint derives
+  - joincaptures
+  - joinoptional
+  - sampledefinition
+  - samplemeta
 input:
   - ch_counts:
       description: Channel [ capture_meta, filtered.h5ad, unfiltered.h5ad or [] ], capture_meta = [ id, chemistry, aligner, pool_type ]
   - ch_denoised:
-      description: Channel [ capture_meta, carrier ], the ambient-removal output of each capture
+      description: Channel [ capture_meta, carrier ], the denoised counts of each capture that has them
   - ch_doublets:
       description: Channel [ capture_meta, doublets.tsv ], the doublet calls of each capture
   - ch_assignments:
       description: Channel [ capture_meta, assignments.tsv ] (barcode, sample, call), pools only
   - ch_splice:
       description: Channel [ capture_meta, splice archive ], only with --run_velocity
+  - ch_facts:
+      description: |
+        Channel [ capture_meta, samples, metrics.json, ambient_summary.json, doublet_summary.json ], one
+        item per capture: the canonical samples it holds, the figures of its aligner and cell calling
+        (with the detected chemistry) and the summaries of the ambient and the doublet step
 output:
   - samples:
       description: Channel [ sample_meta, sample.h5ad ], one item per biological sample, sample_meta = [ id, chemistry ]

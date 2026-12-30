@@ -91,6 +91,7 @@ nextflow_function {
             assert function.success
             assert function.result.errors == [
                 "--input rows 2 (sample 'PRJ042_S05', modality csp): a csp library needs a feature reference: fill its feature_ref cell or give --feature_ref",
+                "--input: capture 'PRJ042_S05': csp libraries are not supported in this version",
             ]
         }
     }
@@ -142,6 +143,8 @@ nextflow_function {
             assert function.result.errors == [
                 "--input rows 2 (sample 'PRJ042_P04', modality gex): chemistry parse_v3 is a Parse chemistry, used only with modality parse_wt",
                 '--parse_kit is required for a run from Parse FASTQ files (for example --parse_kit WT_mini)',
+                "--input: capture 'PRJ042_P03': Parse libraries are not supported in this version",
+                "--input: capture 'PRJ042_P04': Parse libraries are not supported in this version",
             ]
         }
     }
@@ -168,6 +171,7 @@ nextflow_function {
                 "--input rows 1 (sample 'PRJ042_S01', modality gex): --aligner starsolo needs a versioned 10x chemistry (10x_3p_v2, 10x_3p_v3, 10x_3p_v4, 10x_5p_v2, 10x_5p_v3), not 10x_3p; it takes the whitelist and UMI length from it",
                 "--input rows 3 (sample 'PRJ042_S02', modality csp): --aligner starsolo takes gene-expression libraries only, not csp; use --aligner cellranger (or splitpipe for Parse)",
                 "--input rows 2 (sample 'PRJ042_S02', modality gex): no STARsolo barcode whitelist resolves for chemistry 10x_3p_v3: give --starsolo_whitelist, or set the entry '10x_3p_v3' of params.starsolo_whitelists in the site configuration",
+                "--input: capture 'PRJ042_S02': csp libraries are not supported in this version",
             ]
         }
     }
@@ -284,6 +288,7 @@ nextflow_function {
             assert function.success
             assert function.result.errors == [
                 "--input rows 1 (sample 'PRJ042_P03', modality parse_wt): --aligner cellranger does not take Parse libraries; use --aligner splitpipe or auto",
+                "--input: capture 'PRJ042_P03': Parse libraries are not supported in this version",
             ]
         }
     }
@@ -310,7 +315,7 @@ nextflow_function {
 
     // ---------------------------------------------------------------- V(D)J and chemistry
 
-    test("V(D)J - refused beside an explicit 3' chemistry of the same sample, allowed with auto") {
+    test("V(D)J - a problem beside an explicit 3' chemistry of the same sample, none with auto") {
         when {
             function {
                 """
@@ -329,6 +334,8 @@ nextflow_function {
             assert function.success
             assert function.result.errors == [
                 "--input: sample 'PRJ042_S03' has a V(D)J library beside a gene-expression library with the 3' chemistry 10x_3p_v4; Cell Ranger runs V(D)J only with 5' or Flex chemistry (auto is left to detection)",
+                "--input: capture 'PRJ042_S03': vdj_t libraries are not supported in this version",
+                "--input: capture 'PRJ042_S07': vdj_b libraries are not supported in this version",
             ]
         }
     }
@@ -369,6 +376,8 @@ nextflow_function {
         then {
             assert function.success
             assert function.result.errors == [
+                "--input: capture 'PRJ042_P02': 10x Flex libraries are not supported in this version",
+                "--input: capture 'PRJ042_S03': vdj_t libraries are not supported in this version",
                 'Cell Ranger needs a reference: set --cellranger_index (genome field cellranger_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built',
                 '10x_flex libraries on Cell Ranger need a probe set: set --flex_probe_set (genome field flex_probe_set)',
                 'vdj_t and vdj_b libraries on Cell Ranger need a V(D)J reference: set --cellranger_vdj_index (genome field cellranger_vdj_index), or --fasta and --gtf (genome fields fasta and gtf) so that one is built',
@@ -463,8 +472,167 @@ nextflow_function {
             assert function.result.errors == [
                 "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed (--sample_map has hto rows for it), but its assignments cell is empty: give Cell Ranger's assignment_confidence_table.csv",
                 "--input_matrices row 2: the delivery 'PRJ042_P04' is hashed (its hto_matrix is filled), but --sample_map has no hto rows for pool 'PRJ042_P04'",
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
+                "--input_matrices row 2: the delivery 'PRJ042_P04' is hashed, and splitting a hashed pool into its samples is not supported in this version",
+                "--input_matrices row 3: format parse_dge (a Parse DGE_filtered folder) is not supported in this version",
                 '--sample_map has parse_well rows, which --input_matrices does not take: a parse_dge row is one biological sample (its DGE_filtered folder)',
             ]
+        }
+    }
+
+    test("matrices - what this version does not take: a hashed or Flex pool, protein counts, a Parse folder, V(D)J") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', sample_map: 'map.csv', analysis_id: 'magic_scrnaseq' ]
+                input[1] = [
+                    input_matrices: [
+                    [ row: 1, sample: 'PRJ042_P01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: '${projectDir}/main.nf' ],
+                    [ row: 2, sample: 'PRJ042_P02', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 3, sample: 'PRJ042_S05', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: '${projectDir}/main.nf', hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 4, sample: 'PRJ042_S21', format: 'parse_dge', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: 'parse_v3', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 5, sample: 'PRJ042_S06', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: '${projectDir}/main.nf', velocity_matrix: [], assignments: [] ],
+                    ],
+                    sample_map: [
+                        [ row: 1, pool_id: 'PRJ042_P01', sample: 'PRJ042_S11', demux_type: 'hto', barcode_id: 'HTO_A' ],
+                        [ row: 2, pool_id: 'PRJ042_P02', sample: 'PRJ042_S12', demux_type: 'flex_probe', barcode_id: 'BC001' ],
+                    ],
+                ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
+                "--input_matrices row 2: the delivery 'PRJ042_P02' is a pool of --sample_map (flex_probe), and splitting a pool into its samples is not supported in this version",
+                '--input_matrices row 3: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone',
+                '--input_matrices row 4: format parse_dge (a Parse DGE_filtered folder) is not supported in this version',
+                '--input_matrices row 5: vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyse the gene expression alone',
+            ]
+            assert function.result.warnings == []
+        }
+    }
+
+    // ---------------------------------------------------------------- ambient RNA
+
+    test("ambient RNA - auto cannot choose for an .h5ad or a table with a raw matrix and an unknown chemistry") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', ambient_method: 'auto' ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: 'h5ad', filtered_matrix: '${projectDir}/main.nf', raw_matrix: '${projectDir}/main.nf', chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 2, sample: 'PRJ042_S02', format: 'counts_tsv', filtered_matrix: '${projectDir}/main.nf', raw_matrix: '${projectDir}/main.nf', chemistry: 'unknown', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 3, sample: 'PRJ042_S03', format: 'h5ad', filtered_matrix: '${projectDir}/main.nf', raw_matrix: '${projectDir}/main.nf', chemistry: '10x_3p', adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 4, sample: 'PRJ042_S04', format: 'h5ad', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                    [ row: 5, sample: 'PRJ042_S05', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: '${projectDir}/main.nf', chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [ [ 1, 'h5ad' ], [ 2, 'counts_tsv' ] ].collect { row, format ->
+                "--input_matrices row ${row}: --ambient_method auto cannot choose a method for a ${format} delivery with a raw_matrix and an unknown chemistry: fill the chemistry cell, or name the method (--ambient_method cellbender, soupx, decontx or none)".toString()
+            }
+        }
+    }
+
+    test("ambient RNA - a method given by name is taken for such a delivery") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', ambient_method: 'cellbender', cellbender_use_called_cells: true ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: 'h5ad', filtered_matrix: '${projectDir}/main.nf', raw_matrix: '${projectDir}/main.nf', chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
+        }
+    }
+
+    test("ambient RNA - --cellbender_use_called_cells false is not supported yet; empty QC floors pass") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', cellbender_use_called_cells: false, qc_min_genes: null, qc_min_counts: null ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [ "--cellbender_use_called_cells false is not supported yet: the denoised counts would hold other cells than the aligner called, and the doublet calls and the cell QC are made on the aligner's cells" ]
+        }
+    }
+
+    // ---------------------------------------------------------------- captures that are refused
+
+    test("captures - one problem for each capture that this version does not support") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input: 'in.csv', aligner: 'auto', analysis_id: 'magic_scrnaseq', skip_kraken: true, parse_kit: 'WT_mini',
+                             fasta: '${projectDir}/main.nf', gtf: '${projectDir}/main.nf', feature_ref: '${projectDir}/main.nf' ]
+                input[1] = [ input: [
+                    [ row: 1, sample: 'PRJ042_S01', fastq_1: 'a1.fastq.gz', fastq_2: 'a2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 2, sample: 'PRJ042_S05_gex', fastq_1: 'b1.fastq.gz', fastq_2: 'b2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 3, sample: 'PRJ042_S05_csp', fastq_1: 'c1.fastq.gz', fastq_2: 'c2.fastq.gz', modality: 'auto', chemistry: 'auto', feature_ref: [], capture: [] ],
+                    [ row: 4, sample: 'PRJ042_S22', fastq_1: 'd1.fastq.gz', fastq_2: 'd2.fastq.gz', modality: 'auto', chemistry: 'parse_v3', feature_ref: [], capture: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [
+                "--input: capture 'PRJ042_S05': csp libraries are not supported in this version",
+                "--input: capture 'PRJ042_S22': Parse libraries are not supported in this version",
+            ]
+            assert function.result.warnings == []
+        }
+    }
+
+    // ---------------------------------------------------------------- minimum of cells
+
+    test("--min_cells_per_sample - below 1, also as text") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', min_cells_per_sample: '0' ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == [ '--min_cells_per_sample 0 is below 1: a sample without cells cannot go on' ]
+        }
+    }
+
+    test("--min_cells_per_sample - 1 passes") {
+        when {
+            function {
+                """
+                input[0] = [ species: 'human', input_matrices: 'm.csv', analysis_id: 'magic_scrnaseq', min_cells_per_sample: 1 ]
+                input[1] = [ input_matrices: [
+                    [ row: 1, sample: 'PRJ042_S01', format: '10x_h5', filtered_matrix: '${projectDir}/main.nf', raw_matrix: [], chemistry: [], adt_matrix: [], hto_matrix: [], vdj_dir: [], velocity_matrix: [], assignments: [] ],
+                ] ]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.errors == []
         }
     }
 
@@ -491,6 +659,7 @@ nextflow_function {
         then {
             assert function.success
             assert function.result.errors == [
+                "--input_matrices row 1: the delivery 'PRJ042_P02' is a pool of --sample_map (flex_probe), and splitting a pool into its samples is not supported in this version",
                 "--sample_map: pool 'PRJ042_P09' is not a sample of --input_matrices (after the modality ending is removed)",
                 "--sample_map rows 1, 2: the pair of pool_id 'PRJ042_P02' and barcode_id 'BC001' appears more than once; each pair is unique",
             ]
@@ -527,6 +696,7 @@ nextflow_function {
         then {
             assert function.success
             assert function.result.errors == [
+                "--input_matrices row 1: the delivery 'PRJ042_P02' is a pool of --sample_map (flex_probe), and splitting a pool into its samples is not supported in this version",
                 'Samples of the run missing from --metadata: PRJ042_S02 (with --sample_map, --metadata names the samples of the map)',
                 'Samples in --metadata that the run does not have: PRJ042_P02 (with --sample_map, --metadata names the samples of the map, not the pools)',
                 "'stimulated' (contrast 'stim_vs_control') is not a level of metadata column 'condition'",

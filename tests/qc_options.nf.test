@@ -1,0 +1,57 @@
+// What reaches the cell QC of its parameters, on a delivery of 12 synthetic cells, without stub: a limit is passed only when it is given,
+// so that the presets of --assay_type apply otherwise, and values given as command-line text arrive
+// as the module takes them. pipeline_info/ holds the versions.yml content. No output tree is
+// snapshotted.
+nextflow_pipeline {
+
+    name "Test the options of the cell QC"
+    script "../main.nf"
+    config "./qc_options.config"
+    tag "pipeline"
+    tag "qc_options"
+
+    // The options in the script of the task that wrote a file
+    def options_of = { Object work, String file -> (new File(QcBundle.one(work, file).parentFile, '.command.sh').text =~ /ARGS_TEXT = r"""(.*)"""/)[0][1] }
+    def table = { Object dir -> FixtureTables.write('one_table.csv', [ 'sample,format,filtered_matrix,chemistry', 'PRJ042_S02,10x_mtx,matrices/PRJ042_S02_filtered_feature_bc_matrix,10x_3p' ], dir) }
+
+    test("no limit given: none is passed, and every limit comes from the preset") {
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = table(outputDir)
+                assay_type     = 'snrna'
+            }
+        }
+        then {
+            assert workflow.success
+            def thresholds = QcBundle.table(params.outdir, 'thresholds').findAll { row -> row.hard }.collectEntries { row -> [ (row.gate): [ row.hard.toDouble(), row.hard_from ] ] }
+            assertAll(
+                { assert options_of(workDir, 'PRJ042_S02.qc_summary.json') == '--assay_type snrna --qc_nmads 5.0 --doublet_action filter --min_cells_per_sample 50 --exclude_exogenous_hvg true --seed 42' },
+                { assert thresholds == [ low_counts: [ 500, 'preset' ], low_genes: [ 200, 'preset' ], high_mito: [ 2, 'preset' ], high_ribo: [ 2, 'preset' ], high_hb: [ 2, 'preset' ] ] },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+
+    test("limits and switches as command-line text") {
+        options "--qc_min_genes 0 --qc_min_counts 3 --qc_max_ribo 90 --exclude_exogenous_hvg FALSE --min_cells_per_sample 7"
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = null
+                input_matrices = table(outputDir)
+            }
+        }
+        then {
+            assert workflow.success
+            def thresholds = QcBundle.table(params.outdir, 'thresholds').findAll { row -> row.hard }.collectEntries { row -> [ (row.gate): row.hard_from ] }
+            assertAll(
+                // 0 is a value that is given, not an empty one
+                { assert options_of(workDir, 'PRJ042_S02.qc_summary.json') == '--assay_type scrna --qc_nmads 5.0 --qc_min_counts 3 --qc_min_genes 0 --qc_max_ribo 90.0 --doublet_action filter --min_cells_per_sample 7 --exclude_exogenous_hvg false --seed 42' },
+                { assert thresholds.low_counts == 'option' && thresholds.low_genes == 'option' && thresholds.high_ribo == 'option' && thresholds.high_mito == 'preset' },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

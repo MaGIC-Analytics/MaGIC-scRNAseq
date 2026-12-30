@@ -17,6 +17,7 @@ include { SCRNASEQ                } from './workflows/scrnaseq'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { referenceInputs         } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { resolveSpecies          } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { starsoloWhitelists      } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 
 /*
@@ -28,7 +29,7 @@ include { starsoloWhitelists      } from './subworkflows/local/utils_nfcore_scrn
     string 'false'); Nextflow converts it to the type declared here, and a value that cannot
     be converted stops the run at start-up with a message naming the parameter. Every
     boolean, integer and number parameter of nextflow_schema.json is listed (Float for the
-    schema type number; Float? where the default is null); `help` (boolean or string) is left
+    schema type number; Integer? and Float? where the default is null); `help` (boolean or string) is left
     out on purpose.
 */
 
@@ -49,8 +50,8 @@ params {
 
     // Doublets and cell QC
     qc_nmads: Float
-    qc_min_genes: Integer
-    qc_min_counts: Integer
+    qc_min_genes: Integer?
+    qc_min_counts: Integer?
     qc_max_mito: Float?
     qc_max_ribo: Float?
     qc_max_hb: Float?
@@ -131,6 +132,7 @@ workflow MAGIC_SCRNASEQ {
         params.multiqc_config,
         params.multiqc_logo,
         params.outdir,
+        [ id: params.analysis_id, species: resolveSpecies(params), ambient_method: params.ambient_method, create_bam: params.run_velocity || params.save_bam ],
     )
     emit:
     multiqc_report = SCRNASEQ.out.multiqc_report // channel: /path/to/multiqc_report.html

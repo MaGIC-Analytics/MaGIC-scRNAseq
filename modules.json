@@ -2,6 +2,72 @@
     "name": "magic/scrnaseq",
     "homePage": "https://github.com/magic/scrnaseq",
     "repos": {
+        "https://github.com/MaGIC-Analytics/MaGIC-Modules.git": {
+            "modules": {
+                "magic": {
+                    "cellranger/buildref": {
+                        "branch": "main",
+                        "git_sha": "79720085e7d97f3663a0789dd686965747493a2b",
+                        "installed_by": ["modules"]
+                    },
+                    "cellranger/count": {
+                        "branch": "main",
+                        "git_sha": "79720085e7d97f3663a0789dd686965747493a2b",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/cellbender": {
+                        "branch": "main",
+                        "git_sha": "d654d9429752445186d833098ec06d69f79bce91",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/decontx": {
+                        "branch": "main",
+                        "git_sha": "d654d9429752445186d833098ec06d69f79bce91",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/doubletspy": {
+                        "branch": "main",
+                        "git_sha": "4a429427da417415588db31c067515cf58951009",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/doubletvote": {
+                        "branch": "main",
+                        "git_sha": "1aa841f21f66fc10ef28ccbec46abf7e74f54cc0",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/ingest": {
+                        "branch": "main",
+                        "git_sha": "2dc6f4acfa00b8d0cd6a2ae747a78c3381a37cb6",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/qc": {
+                        "branch": "main",
+                        "git_sha": "1aa841f21f66fc10ef28ccbec46abf7e74f54cc0",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/qcbundle": {
+                        "branch": "main",
+                        "git_sha": "1aa841f21f66fc10ef28ccbec46abf7e74f54cc0",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/samples": {
+                        "branch": "main",
+                        "git_sha": "1aa841f21f66fc10ef28ccbec46abf7e74f54cc0",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/scdblfinder": {
+                        "branch": "main",
+                        "git_sha": "4a429427da417415588db31c067515cf58951009",
+                        "installed_by": ["modules"]
+                    },
+                    "sc/soupx": {
+                        "branch": "main",
+                        "git_sha": "d654d9429752445186d833098ec06d69f79bce91",
+                        "installed_by": ["modules"]
+                    }
+                }
+            }
+        },
         "https://github.com/nf-core/modules.git": {
             "modules": {
                 "nf-core": {

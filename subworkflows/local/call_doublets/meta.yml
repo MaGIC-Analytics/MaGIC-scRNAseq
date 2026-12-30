@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/subworkflows/yaml-schema.json
+name: "call_doublets"
+description: |
+  Doublets of each capture, called on the raw counts of its called cells by scDblFinder,
+  DoubletDetection and a third caller (SOLO on the GPU, Scrublet on the CPU and for small
+  captures), then joined by barcode with the votes and the consensus (two votes or more). No cell
+  is removed.
+keywords:
+  - single-cell
+  - doublets
+  - consensus
+components:
+  - sc/doubletspy
+  - sc/doubletvote
+  - sc/scdblfinder
+  # functions included from utils_nfcore_scrnaseq_pipeline, under the names nf-core lint derives
+  - joincaptures
+input:
+  - ch_counts:
+      description: Channel [ capture_meta, filtered.h5ad, unfiltered.h5ad or [] ], capture_meta = [ id, chemistry, aligner, pool_type ]
+output:
+  - doublets:
+      description: Channel [ capture_meta, doublets.tsv ], scores, calls, votes and consensus of every called cell
+  - summaries:
+      description: Channel [ capture_meta, doublet_summary.json ], the figures and warnings of the callers
+authors:
+  - "Molecular and Genomics Informatics Core (MaGIC)"
+maintainers:
+  - "Molecular and Genomics Informatics Core (MaGIC)"

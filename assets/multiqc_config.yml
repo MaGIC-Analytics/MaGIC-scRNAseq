@@ -12,8 +12,9 @@ intro_text: >
   Quality control of this run of magic-scrnaseq. The General Statistics table gives the main
   figures per library. The sections below follow the analysis: read quality (FastQC, runs from
   FASTQ files), the contaminant screen (Kraken2, on the cDNA read of each gene-expression
-  library) and the alignment (STAR, for captures aligned with STARsolo); then the software
-  versions and the run's parameters.
+  library), the alignment (STAR for captures aligned with STARsolo, or the figures of Cell
+  Ranger) and the cell quality control of each sample; then the software versions and the run's
+  parameters. Samples dropped by the quality control are listed first.
 custom_logo: "multiqc_branding/MaGIC_LockUp_0f344c.png"
 custom_logo_dark: "multiqc_branding/MaGIC_LockUp_KO.png"
 custom_logo_title: "Molecular and Genomics Informatics Core (MaGIC)"
@@ -49,6 +50,8 @@ module_order:
 # The report's sections in the order of the analysis; a higher order is placed earlier. The
 # software versions and the workflow summary close the report.
 report_section_order:
+  failed_samples:
+    order: 1500
   fastqc:
     order: 1400
   kraken:
@@ -57,6 +60,10 @@ report_section_order:
     order: 250
   star:
     order: 200
+  cellranger_metrics:
+    order: 190
+  qc_samples:
+    order: 150
   "magic-scrnaseq-methods-description":
     order: -1000
   # nf-core lint requires the key software_versions; MultiQC places the section by its anchor
@@ -92,6 +99,203 @@ table_sample_merge:
       pattern: "(?<=_lane[0-9][0-9])_R2$"
     - type: regex
       pattern: "(?<=_lane[0-9][0-9][0-9])_R2$"
+
+# Tables of the pipeline's own steps, as custom content. failed_samples (the table
+# <analysis_id>.dropped_samples.tsv of the QC bundle) holds only its header when no sample was
+# dropped; MultiQC then finds no data and writes no section.
+custom_data:
+  failed_samples:
+    file_format: "tsv"
+    section_name: "Dropped samples"
+    description: >
+      These samples kept fewer cells than <code>--min_cells_per_sample</code> after the quality
+      control and were removed from every later step of the pipeline. They are also listed in
+      <code>pipeline_info/failed_samples.tsv</code>.
+    plot_type: "table"
+    pconfig:
+      id: "failed_samples_table"
+      title: "Dropped samples"
+      col1_header: "Sample"
+    headers:
+      stage:
+        title: "Stage"
+        description: "The step that dropped the sample"
+      reason:
+        title: "Reason"
+        description: "Why the sample was dropped"
+      cells_called:
+        title: "Cells called"
+        description: "Cells called by the aligner"
+        format: "{:,.0f}"
+      cells_qc_pass:
+        title: "Pass QC"
+        description: "Cells that pass every quality gate"
+        format: "{:,.0f}"
+      cells_kept:
+        title: "Cells kept"
+        description: "Cells that pass every quality gate and are no removed doublets"
+        format: "{:,.0f}"
+      min_cells_per_sample:
+        title: "Minimum"
+        description: "Cells a sample must keep (--min_cells_per_sample)"
+        format: "{:,.0f}"
+      largest_loss:
+        title: "Largest loss at"
+        description: "The gate that removed most cells"
+      largest_loss_cells:
+        title: "Cells lost there"
+        description: "Cells removed by that gate"
+        format: "{:,.0f}"
+  cellranger_metrics:
+    file_format: "tsv"
+    section_name: "Cell Ranger"
+    description: >
+      The main figures of <a href="https://www.10xgenomics.com/support/software/cell-ranger" target="_blank">Cell Ranger</a>
+      per capture. Its own web summary of each capture is in <code>primary/web_summaries/</code>.
+    plot_type: "table"
+    pconfig:
+      id: "cellranger_metrics_table"
+      title: "Cell Ranger"
+      col1_header: "Capture"
+    headers:
+      chemistry_detected:
+        title: "Chemistry"
+        description: "The chemistry Cell Ranger detected"
+      cells:
+        title: "Cells"
+        description: "Cells called"
+        format: "{:,.0f}"
+      mean_reads_per_cell:
+        title: "Reads per cell"
+        description: "Mean reads per cell"
+        format: "{:,.0f}"
+      median_genes_per_cell:
+        title: "Genes per cell"
+        description: "Median genes per cell"
+        format: "{:,.0f}"
+      median_umi_counts_per_cell:
+        title: "UMIs per cell"
+        description: "Median UMI counts per cell"
+        format: "{:,.0f}"
+      number_of_reads:
+        title: "Read pairs"
+        description: "Read pairs of the library"
+        format: "{:,.0f}"
+      pct_valid_barcodes: &cellranger_percent
+        title: "Valid barcodes"
+        description: "Reads with a barcode of the whitelist"
+        suffix: "%"
+        min: 0
+        max: 100
+        format: "{:,.1f}"
+      pct_sequencing_saturation:
+        <<: *cellranger_percent
+        title: "Saturation"
+        description: "Sequencing saturation"
+      pct_mapped_to_genome:
+        <<: *cellranger_percent
+        title: "Mapped"
+        description: "Reads mapped to the genome"
+      pct_confidently_mapped_to_transcriptome:
+        <<: *cellranger_percent
+        title: "In transcriptome"
+        description: "Reads confidently mapped to the transcriptome"
+      pct_confidently_mapped_reads_in_cells:
+        <<: *cellranger_percent
+        title: "Reads in cells"
+        description: "Confidently mapped reads whose barcode is a called cell"
+  qc_samples:
+    file_format: "tsv"
+    section_name: "Cell quality control"
+    description: >
+      Cells of each sample before and after the quality control: called by the aligner, passing
+      every gate (counts, genes and the shares of mitochondrial, ribosomal and haemoglobin
+      counts) and kept (with <code>--doublet_action filter</code>, without the consensus
+      doublets). The bundle in <code>secondary/</code> holds the limits, the losses at every gate
+      and the figures.
+    plot_type: "table"
+    pconfig:
+      id: "qc_samples_table"
+      title: "Cell quality control"
+      col1_header: "Sample"
+    headers:
+      status:
+        title: "Status"
+        description: "ok, or dropped when too few cells are kept"
+      status_reason:
+        title: "Reason"
+        description: "Why the sample was dropped"
+        hidden: true
+      captures:
+        title: "Captures"
+        description: "The captures the cells come from"
+        hidden: true
+      cells_called:
+        title: "Cells called"
+        description: "Cells called by the aligner"
+        format: "{:,.0f}"
+      cells_qc_pass:
+        title: "Pass QC"
+        description: "Cells that pass every quality gate"
+        format: "{:,.0f}"
+      cells_kept:
+        title: "Cells kept"
+        description: "Cells that go on to the analysis"
+        format: "{:,.0f}"
+      fraction_kept:
+        title: "Fraction kept"
+        description: "Cells kept as a fraction of the cells called"
+        min: 0
+        max: 1
+        format: "{:,.3f}"
+      consensus_doublets:
+        title: "Doublets"
+        description: "Cells that at least two of the three doublet callers call a doublet"
+        format: "{:,.0f}"
+      fraction_consensus_doublets:
+        title: "Fraction doublets"
+        description: "Consensus doublets as a fraction of the cells called"
+        min: 0
+        max: 1
+        format: "{:,.3f}"
+        hidden: true
+      ambient_emptied:
+        title: "Emptied"
+        description: "Called cells that have no counts left after the ambient-RNA step"
+        format: "{:,.0f}"
+        hidden: true
+      median_n_counts_kept:
+        title: "Median UMIs"
+        description: "Median UMI counts of the cells kept"
+        format: "{:,.0f}"
+      median_n_genes_kept:
+        title: "Median genes"
+        description: "Median genes of the cells kept"
+        format: "{:,.0f}"
+      median_pct_counts_mito_kept:
+        title: "Median % mito"
+        description: "Median share of mitochondrial counts of the cells kept"
+        suffix: "%"
+        min: 0
+        max: 100
+        format: "{:,.1f}"
+      clusters:
+        title: "Clusters"
+        description: "Preliminary clusters of the sample"
+        format: "{:,.0f}"
+        hidden: true
+      panels_drawn:
+        title: "Panels drawn"
+        description: "Whether the figures with a panel per sample show this one"
+        hidden: true
+
+sp:
+  failed_samples:
+    fn: "*.dropped_samples.tsv"
+  cellranger_metrics:
+    fn: "cellranger_metrics.tsv"
+  qc_samples:
+    fn: "*.qc_samples.tsv"
 
 export_plots: true
 

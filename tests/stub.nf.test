@@ -43,17 +43,23 @@ nextflow_pipeline {
                 // The reference preparation (STARsolo, so the STAR index), the read QC and the
                 // contaminant screen of the two libraries (the test profile's database is an archive,
                 // so it is unpacked first), STARsolo on the two libraries (the whitelist is plain, so
-                // nothing is unpacked for it), and MultiQC. No vendor aligner runs, so no vendor
-                // image is pulled.
+                // nothing is unpacked for it), every step from the counts to the cell QC for the two
+                // samples, the bundle and MultiQC. No vendor aligner runs here; tests/cellranger.nf.test
+                // has the stub run of Cell Ranger.
                 { assert names.collect { n -> n.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
                     'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
                     'KRAKEN2_KRAKEN2', 'KRAKEN2_KRAKEN2', 'KRAKENTOOLS_KREPORT2KRONA', 'KRAKENTOOLS_KREPORT2KRONA',
-                    'KRAKEN_SCREEN_TABLE', 'KRONA_COMBINED', 'KRONA_SAMPLE', 'KRONA_SAMPLE', 'MULTIQC',
-                    'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE', 'STAR_GENOMEGENERATE', 'STAR_STARSOLO', 'STAR_STARSOLO',
+                    'KRAKEN_SCREEN_TABLE', 'KRONA_COMBINED', 'KRONA_SAMPLE', 'KRONA_SAMPLE',
+                    'MAGIC_CELLBENDER', 'MAGIC_CELLBENDER', 'MAGIC_DOUBLETS_PY', 'MAGIC_DOUBLETS_PY',
+                    'MAGIC_INGEST_MATRICES', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'MAGIC_SCDBLFINDER',
+                    'MAGIC_SC_QC', 'MAGIC_SC_QC', 'MULTIQC', 'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE',
+                    'SC_DOUBLETVOTE', 'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES', 'SC_SAMPLES',
+                    'STAR_GENOMEGENERATE', 'STAR_STARSOLO', 'STAR_STARSOLO',
                     'TRANSGENE_APPEND', 'UNTAR_KRAKEN_DB' ] },
                 { assert !names.any { n -> n.contains('CELLRANGER') || n.contains('SPLITPIPE') } },
-                // Published: exactly krona/, multiqc/ and pipeline_info/
-                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
+                // Published: exactly krona/, multiqc/, pipeline_info/ and secondary/ with the bundle
+                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info', 'secondary' ] },
+                { assert new File(outdir, 'secondary').list() == [ 'magic_scrnaseq.qc_doublets' ] },
                 { assert new File(outdir, 'multiqc/multiqc_report.html').isFile() },
                 // The collated versions (versions.yml of every process on the topic) and the copy MultiQC reads
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').readLines().contains('Workflow:') },

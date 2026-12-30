@@ -1,7 +1,7 @@
 // PIPELINE_INITIALISATION on the fixture tables of magic-testdata/scrnaseq/pipeline/: the items of
 // the three entry channels, that is the result of the start-up normalisation that the fixture
-// README gives for each valid table (captures, their capture_meta, libraries and lanes). Tables
-// are copies with resolved paths (tests/lib/FixtureTables.groovy). The subworkflow runs no
+// README gives for each table that this version can analyse (captures, their capture_meta, libraries and
+// lanes); refused_tables.nf.test has the tables it refuses. Tables are copies with resolved paths (tests/lib/FixtureTables.groovy). The subworkflow runs no
 // process; its versions channel is empty.
 nextflow_workflow {
 
@@ -47,42 +47,6 @@ nextflow_workflow {
         }
     }
 
-    test("suffix_auto.csv - one capture PRJ042_S03 with gex, csp, vdj_t and vdj_b") {
-        when {
-            params {
-                outdir             = "$outputDir"
-                input              = FixtureTables.copy('input/suffix_auto.csv', outputDir)
-                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
-                aligner            = 'auto'
-                starsolo_whitelist = null
-            }
-            workflow {
-                """
-                input[0] = false
-                input[1] = true
-                input[2] = true
-                input[3] = []
-                input[4] = params.outdir
-                input[5] = false
-                input[6] = false
-                input[7] = false
-                input[8] = params
-                """
-            }
-        }
-        then {
-            assert workflow.success
-            def captures = workflow.out.captures
-            assert captures.size() == 1
-            assert captures[0][0] == [ id: 'PRJ042_S03', chemistry: 'auto', aligner: 'cellranger', pool_type: 'none' ]
-            assert captures[0][1].collect { lib -> [ lib.sample, lib.modality ] } ==
-                [ [ 'PRJ042_S03', 'gex' ], [ 'PRJ042_S03', 'csp' ], [ 'PRJ042_S03', 'vdj_t' ], [ 'PRJ042_S03', 'vdj_b' ] ]
-            // --feature_ref attaches to the csp library only
-            assert captures[0][1].collect { lib -> lib.feature_ref ? new File(lib.feature_ref.toString()).name : null } ==
-                [ null, 'feature_reference.csv', null, null ]
-        }
-    }
-
     test("suffix_uppercase.csv - _GEX is no ending: sample PRJ042_S06_GEX, gex") {
         when {
             params {
@@ -111,36 +75,6 @@ nextflow_workflow {
         }
     }
 
-    test("two_captures.csv - captures PRJ042_S04__c1 (two lanes) and PRJ042_S04__c2 (one lane)") {
-        when {
-            params {
-                outdir             = "$outputDir"
-                input              = FixtureTables.copy('input/two_captures.csv', outputDir)
-                aligner            = 'auto'
-                starsolo_whitelist = null
-            }
-            workflow {
-                """
-                input[0] = false
-                input[1] = true
-                input[2] = true
-                input[3] = []
-                input[4] = params.outdir
-                input[5] = false
-                input[6] = false
-                input[7] = false
-                input[8] = params
-                """
-            }
-        }
-        then {
-            assert workflow.success
-            def captures = workflow.out.captures
-            assert captures.collect { item -> [ item[0].id, item[1][0].sample, item[1][0].lanes.size() ] } ==
-                [ [ 'PRJ042_S04__c1', 'PRJ042_S04', 2 ], [ 'PRJ042_S04__c2', 'PRJ042_S04', 1 ] ]
-        }
-    }
-
     test("capture_id_64_characters.csv - a capture ID of exactly 64 characters") {
         when {
             params {
@@ -166,132 +100,6 @@ nextflow_workflow {
         then {
             assert workflow.success
             assert workflow.out.captures.collect { item -> item[0].id.length() } == [ 64 ]
-        }
-    }
-
-    test("hto_pool.csv - pool PRJ042_P01, gex and hto, pool_type hto") {
-        when {
-            params {
-                outdir             = "$outputDir"
-                input              = FixtureTables.copy('input/hto_pool.csv', outputDir)
-                sample_map         = FixtureTables.path('design/sample_map_hto.csv')
-                metadata           = FixtureTables.path('design/metadata_hto_pool.csv')
-                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
-                aligner            = 'auto'
-                starsolo_whitelist = null
-            }
-            workflow {
-                """
-                input[0] = false
-                input[1] = true
-                input[2] = true
-                input[3] = []
-                input[4] = params.outdir
-                input[5] = false
-                input[6] = false
-                input[7] = false
-                input[8] = params
-                """
-            }
-        }
-        then {
-            assert workflow.success
-            def captures = workflow.out.captures
-            assert captures.collect { item -> item[0] } == [ [ id: 'PRJ042_P01', chemistry: 'auto', aligner: 'cellranger', pool_type: 'hto' ] ]
-            assert captures[0][1].collect { lib -> lib.modality } == [ 'gex', 'hto' ]
-        }
-    }
-
-    test("flex_pool.csv - pool PRJ042_P02, 10x_flex, pool_type flex_probe") {
-        when {
-            params {
-                outdir             = "$outputDir"
-                input              = FixtureTables.copy('input/flex_pool.csv', outputDir)
-                flex_probe_set     = FixtureTables.path('reference/custom_probes.csv')
-                sample_map         = FixtureTables.path('design/sample_map_flex.csv')
-                aligner            = 'auto'
-                starsolo_whitelist = null
-            }
-            workflow {
-                """
-                input[0] = false
-                input[1] = true
-                input[2] = true
-                input[3] = []
-                input[4] = params.outdir
-                input[5] = false
-                input[6] = false
-                input[7] = false
-                input[8] = params
-                """
-            }
-        }
-        then {
-            assert workflow.success
-            assert workflow.out.captures.collect { item -> item[0] } == [ [ id: 'PRJ042_P02', chemistry: '10x_flex', aligner: 'cellranger', pool_type: 'flex_probe' ] ]
-        }
-    }
-
-    test("parse_v3.csv - pool PRJ042_P03 on split-pipe, pool_type parse_well") {
-        when {
-            params {
-                outdir             = "$outputDir"
-                input              = FixtureTables.copy('input/parse_v3.csv', outputDir)
-                parse_kit          = 'WT_mini'
-                sample_map         = FixtureTables.path('design/sample_map_parse.csv')
-                aligner            = 'auto'
-                starsolo_whitelist = null
-            }
-            workflow {
-                """
-                input[0] = false
-                input[1] = true
-                input[2] = true
-                input[3] = []
-                input[4] = params.outdir
-                input[5] = false
-                input[6] = false
-                input[7] = false
-                input[8] = params
-                """
-            }
-        }
-        then {
-            assert workflow.success
-            assert workflow.out.captures.collect { item -> item[0] } == [ [ id: 'PRJ042_P03', chemistry: 'parse_v3', aligner: 'splitpipe', pool_type: 'parse_well' ] ]
-            assert workflow.out.captures[0][1].collect { lib -> lib.modality } == [ 'parse_wt' ]
-        }
-    }
-
-    test("feature_ref_override.csv - the csp library keeps its own feature reference") {
-        when {
-            params {
-                outdir             = "$outputDir"
-                input              = FixtureTables.copy('input/feature_ref_override.csv', outputDir)
-                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
-                aligner            = 'auto'
-                starsolo_whitelist = null
-            }
-            workflow {
-                """
-                input[0] = false
-                input[1] = true
-                input[2] = true
-                input[3] = []
-                input[4] = params.outdir
-                input[5] = false
-                input[6] = false
-                input[7] = false
-                input[8] = params
-                """
-            }
-        }
-        then {
-            assert workflow.success
-            def libs = workflow.out.captures[0][1]
-            assert workflow.out.captures.collect { item -> item[0].id } == [ 'PRJ042_S05' ]
-            assert libs.collect { lib -> [ lib.modality, lib.lanes.size(), lib.feature_ref ? new File(lib.feature_ref.toString()).name : null ] } ==
-                [ [ 'gex', 1, null ], [ 'csp', 2, 'feature_reference_override.csv' ] ]
         }
     }
 
@@ -324,13 +132,12 @@ nextflow_workflow {
         }
     }
 
-    test("input_matrices/hto_pool.csv - one matrix capture, chemistry 10x_3p, aligner none, pool_type hto") {
+    test("input_matrices/10x_h5.csv - one matrix capture, chemistry 10x_3p, aligner none") {
         when {
             params {
                 outdir         = "$outputDir"
                 input          = null
-                input_matrices = FixtureTables.copy('input_matrices/hto_pool.csv', outputDir)
-                sample_map     = FixtureTables.path('design/sample_map_hto.csv')
+                input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
             }
             workflow {
                 """
@@ -349,9 +156,9 @@ nextflow_workflow {
         then {
             assert workflow.success
             def matrices = workflow.out.matrices
-            assert matrices.collect { item -> item[0] } == [ [ id: 'PRJ042_P01', chemistry: '10x_3p', aligner: 'none', pool_type: 'hto' ] ]
+            assert matrices.collect { item -> item[0] } == [ [ id: 'PRJ042_S01', chemistry: '10x_3p', aligner: 'none', pool_type: 'none' ] ]
             assert matrices[0][1].format == '10x_h5'
-            assert new File(matrices[0][1].assignments.toString()).name == 'PRJ042_P01.assignment_confidence_table.csv'
+            assert new File(matrices[0][1].raw_matrix.toString()).name == 'PRJ042_S01.raw_feature_bc_matrix.h5'
             assert workflow.out.captures == []
         }
     }

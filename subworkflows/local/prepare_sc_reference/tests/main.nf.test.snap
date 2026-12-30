@@ -1,5 +1,5 @@
 {
-    "pbmc_tiny, uvGFP without --extra_gtf, Cell Ranger - no STAR index": {
+    "pbmc_tiny, uvGFP without --extra_gtf, STARsolo - the generated records": {
         "content": [
             [
                 "genes.tsv:md5,4da5a85907a0fd26897e75084887bd4a"
@@ -29,7 +29,7 @@
             "nextflow": "26.10.5"
         }
     },
-    "pbmc_tiny, a given STAR index and extra records - stub: the index is built again": {
+    "pbmc_tiny, a given STAR index and extra records - stub: both indices are built again": {
         "content": [
             [
                 "genes.tsv"

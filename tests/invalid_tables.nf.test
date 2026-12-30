@@ -1,7 +1,8 @@
 // Every table of magic-testdata/scrnaseq/pipeline/invalid/ stops the run before any task, with
 // the options its README names: a schema refusal from nf-schema, or the pipeline's start-up check
 // with one message that lists every problem. A table breaks exactly one rule, so a start-up refusal
-// reports one problem (the two metadata cases report the two sides of one mismatch). Each test
+// reports one problem (the two metadata cases report the two sides of one mismatch), and one more
+// where the table also holds an input that this version does not support. Each test
 // passes a copy of the table with its paths resolved (tests/lib/FixtureTables.groovy). "Cell
 // Ranger" runs set --aligner auto and clear the test profile's --starsolo_whitelist. Nothing runs,
 // so no versions.yml is written; the assertions are on the message text and on zero tasks.
@@ -250,7 +251,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_S03': vdj_t libraries are not supported in this version")
             assert err.contains("--input row 2: a feature_ref cell is allowed only on csp and hto rows; this row is vdj_t")
         }
     }
@@ -287,7 +290,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_S05': csp libraries are not supported in this version")
             assert err.contains("--input rows 2, 3: the lanes of one library (sample 'PRJ042_S05', modality csp) disagree in feature_ref")
         }
     }
@@ -306,7 +311,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_S03': vdj_t libraries are not supported in this version")
             assert err.contains("--input: sample 'PRJ042_S03' has a V(D)J library beside a gene-expression library with the 3' chemistry 10x_3p")
         }
     }
@@ -326,7 +333,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_P03': Parse libraries are not supported in this version")
             assert err.contains("--input rows 1 (sample 'PRJ042_P03', modality parse_wt): Parse libraries need the chemistry parse_v1, parse_v2, parse_v3 or parse_v4, not auto")
         }
     }
@@ -346,7 +355,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_P03': Parse libraries are not supported in this version")
             assert err.contains("--input rows 1 (sample 'PRJ042_P03', modality gex): chemistry parse_v3 is a Parse chemistry, used only with modality parse_wt")
         }
     }
@@ -455,7 +466,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version")
             assert err.contains("--input_matrices row 1: the delivery 'PRJ042_P01' is hashed (--sample_map has hto rows for it), but its assignments cell is empty")
         }
     }
@@ -472,7 +485,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version")
             assert err.contains("--input_matrices row 1: the delivery 'PRJ042_P01' is hashed (its hto_matrix is filled), but --sample_map has no hto rows for pool 'PRJ042_P01'")
         }
     }
@@ -508,7 +523,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input_matrices row 1: format parse_dge (a Parse DGE_filtered folder) is not supported in this version")
             assert err.contains("--sample_map has parse_well rows, which --input_matrices does not take")
         }
     }
@@ -613,7 +630,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 1 problem(s) found:')
+            assert err.contains('The run cannot start; 2 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_P01': hto libraries are not supported in this version")
             assert err.contains("--sample_map: pool 'PRJ042_P09' is not a sample of --input (after the modality ending is removed)")
         }
     }
@@ -634,7 +653,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains('The run cannot start; 3 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_P01': splitting a pool (hto) into its samples is not supported in this version")
             assert err.contains("Samples of the run missing from --metadata: PRJ042_S11, PRJ042_S12")
             assert err.contains("Samples in --metadata that the run does not have: PRJ042_P01")
         }
@@ -655,7 +676,9 @@ nextflow_pipeline {
             def err = workflow.stderr.join('\n')
             assert workflow.failed
             assert workflow.trace.tasks().size() == 0
-            assert err.contains('The run cannot start; 2 problem(s) found:')
+            assert err.contains('The run cannot start; 3 problem(s) found:')
+            // Beside the rule it breaks: an input that this version does not support
+            assert err.contains("--input: capture 'PRJ042_S03': csp, vdj_t, vdj_b libraries are not supported in this version")
             assert err.contains("Samples of the run missing from --metadata: PRJ042_S03")
             assert err.contains("Samples in --metadata that the run does not have: PRJ042_S03_gex")
         }

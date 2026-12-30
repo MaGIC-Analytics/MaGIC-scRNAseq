@@ -34,7 +34,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir      = "$outputDir"
-                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir)
+                input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
                 skip_kraken = true
             }
         }
@@ -47,11 +47,11 @@ nextflow_pipeline {
                 // One FastQC task per library (two libraries of two lanes), no task of the screen
                 { assert names.count { n -> n == 'FASTQC' } == 2 },
                 { assert !names.any { n -> n in screenTasks } },
-                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info' ] },
+                { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info', 'secondary' ] },
                 // MultiQC: the FastQC reports by library, lane and read; no Kraken section
                 { assert mqcTable(new File(data, 'multiqc_fastqc.txt')).collect { row -> row.Sample }.sort() == [
-                    'PRJ042_S01_gex_lane1_R1', 'PRJ042_S01_gex_lane1_R2', 'PRJ042_S01_gex_lane2_R1', 'PRJ042_S01_gex_lane2_R2',
-                    'PRJ042_S02_gex_lane1_R1', 'PRJ042_S02_gex_lane1_R2', 'PRJ042_S02_gex_lane2_R1', 'PRJ042_S02_gex_lane2_R2' ] },
+                    'PRJ043_S01_gex_lane1_R1', 'PRJ043_S01_gex_lane1_R2', 'PRJ043_S01_gex_lane2_R1', 'PRJ043_S01_gex_lane2_R2',
+                    'PRJ043_S02_gex_lane1_R1', 'PRJ043_S02_gex_lane1_R2', 'PRJ043_S02_gex_lane2_R1', 'PRJ043_S02_gex_lane2_R2' ] },
                 { assert !data.list().any { n -> n.contains('kraken') } },
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('fastqc: ') }
             )
@@ -76,7 +76,7 @@ nextflow_pipeline {
             assert workflow.success
             assertAll(
                 { assert names.count { n -> n == 'FASTQC' } == 2 && names.count { n -> n == 'POOLED_SUBSAMPLE' } == 2 },
-                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info' ] },
+                { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info', 'secondary' ] },
                 { assert new File(outdir, 'krona').list().sort() == [ 'PRJ043_S01_gex.krona.html', 'PRJ043_S02_gex.krona.html', 'kraken2_krona.html' ] },
                 // The screening table: one row per library, its sample and lanes, the subsample
                 // of 10,000 reads drawn from the reads of both lanes
@@ -97,40 +97,48 @@ nextflow_pipeline {
         }
     }
 
-    test("--save_qc_files: a capture with gex, csp and V(D)J libraries, and a positive control") {
+    // The control is 15 reads of a virus. Its read 1 is made of the first 15 barcode reads of a sample,
+    // so that STARsolo finds valid barcodes and no cell. tests/functions/read_qc.nf.test has the
+    // library names of a capture with several libraries.
+    test("--save_qc_files: a sample and a positive control") {
         when {
+            def control_1 = new File("${outputDir}/../tables/positive_control_R1.fastq.gz")
+            control_1.parentFile.mkdirs()
+            def control_2 = new File("${baseDir}/tests/fixtures/contaminant_screen/positive_control_R2.fastq.gz").canonicalPath
+            def names = SoloOutput.lines(control_2).withIndex().findAll { _line, n -> n % 4 == 0 }.collect { line, _n -> line }
+            def barcodes = new java.util.zip.GZIPInputStream(new FileInputStream(tinyFastq('PRJ043_S02_S2_L001_R1_001.fastq.gz'))).withReader { reader -> (1..60).collect { _n -> reader.readLine() } }
+            new java.util.zip.GZIPOutputStream(new FileOutputStream(control_1)).withWriter { writer ->
+                barcodes.eachWithIndex { line, n -> writer << (n % 4 == 0 ? names[n.intdiv(4)] : line) + '\n' }
+            }
             params {
-                outdir             = "$outputDir"
-                input              = FixtureTables.write('suffix_auto_with_positive_control.csv',
-                    new File(FixtureTables.path('input/suffix_auto.csv')).readLines().findAll { line -> line.trim() } +
-                    [ "PRJ042_K01,${tinyFastq('PRJ043_S02_S2_L001_R1_001.fastq.gz')},${baseDir}/tests/fixtures/contaminant_screen/positive_control_R2.fastq.gz,auto,auto".toString() ],
-                    outputDir)
-                feature_ref        = FixtureTables.path('reference/feature_reference.csv')
-                aligner            = 'auto'
-                starsolo_whitelist = null
-                save_qc_files      = true
+                outdir         = "$outputDir"
+                input          = FixtureTables.write('with_positive_control.csv', [ 'sample,fastq_1,fastq_2,modality,chemistry', tinyRows()[0],
+                    "PRJ042_K01,${control_1.canonicalPath},${control_2},gex,10x_3p_v3".toString() ], outputDir)
+                // One lane has too few background droplets for the profile's CellBender numbers
+                ambient_method = 'none'
+                save_qc_files  = true
             }
         }
         then {
             def outdir = new File(params.outdir)
             def names = taskNames(workflow)
             def table = mqcTable(new File(outdir, 'multiqc/multiqc_data/multiqc_kraken_screening_table.txt')).collectEntries { row -> [ (row.Sample): row ] }
-            def libraries = [ 'PRJ042_K01_gex', 'PRJ042_S03_csp', 'PRJ042_S03_gex', 'PRJ042_S03_vdj_b', 'PRJ042_S03_vdj_t' ]
+            def libraries = [ 'PRJ042_K01_gex', 'PRJ043_S01_gex' ]
             assert workflow.success
             assertAll(
-                { assert outdir.list().sort() == [ 'bracken', 'fastqc', 'kraken2', 'krona', 'multiqc', 'pipeline_info' ] },
-                // FastQC: the libraries of one capture side by side, never colliding
-                { assert names.count { n -> n == 'FASTQC' } == 5 },
+                { assert outdir.list().sort() == [ 'bracken', 'fastqc', 'kraken2', 'krona', 'multiqc', 'pipeline_info', 'secondary' ] },
+                // FastQC: both reads of every library under the library's name
+                { assert names.count { n -> n == 'FASTQC' } == 2 },
                 { assert new File(outdir, 'fastqc').list().sort() == libraries.collectMany { lib ->
                     [ 'R1', 'R2' ].collectMany { read -> [ "${lib}_lane1_${read}_fastqc.html", "${lib}_lane1_${read}_fastqc.zip" ] }
                   }.collect { n -> n.toString() }.sort() },
-                // The screen: the two gex libraries only
+                // The screen: both libraries, Bracken where a taxon has enough reads
                 { assert names.count { n -> n == 'POOLED_SUBSAMPLE' } == 2 },
-                { assert new File(outdir, 'kraken2').list().sort() == [ 'PRJ042_K01_gex.kraken2.report.txt', 'PRJ042_S03_gex.kraken2.report.txt' ] },
+                { assert new File(outdir, 'kraken2').list().sort() == [ 'PRJ042_K01_gex.kraken2.report.txt', 'PRJ043_S01_gex.kraken2.report.txt' ] },
                 { assert new File(outdir, 'bracken').list().sort() == [ 'PRJ042_K01_gex.kraken2.report_bracken.txt', 'PRJ042_K01_gex.tsv' ] },
-                { assert table.keySet() == [ 'PRJ042_K01_gex', 'PRJ042_S03_gex' ] as Set },
+                { assert table.keySet() == [ 'PRJ042_K01_gex', 'PRJ043_S01_gex' ] as Set },
                 { assert table.PRJ042_K01_gex.counts_from == 'Bracken' && table.PRJ042_K01_gex.reads_screened == '15' && table.PRJ042_K01_gex.top1_name == 'Severe acute respiratory syndrome-related coronavirus' },
-                { assert table.PRJ042_S03_gex.counts_from == 'Kraken2' && table.PRJ042_S03_gex.sample == 'PRJ042_S03' }
+                { assert table.PRJ043_S01_gex.counts_from == 'Kraken2' && table.PRJ043_S01_gex.sample == 'PRJ043_S01' }
             )
         }
     }
