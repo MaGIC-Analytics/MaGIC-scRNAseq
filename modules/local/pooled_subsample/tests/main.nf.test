@@ -30,9 +30,9 @@ nextflow_process {
             process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
         }
         then {
+            assert process.success
             def got = names(process.out.fastq[0][1])
             assertAll(
-                { assert process.success },
                 // Exactly 25 distinct records, each from one of the two lanes, in pooled order
                 { assert got.size() == 25 && got.unique(false).size() == 25 },
                 { assert pooled.containsAll(got) },
@@ -52,9 +52,9 @@ nextflow_process {
             process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
         }
         then {
+            assert process.success
             def got = names(process.out.fastq[0][1])
             assertAll(
-                { assert process.success },
                 { assert got.size() == 25 && counts(process).seed == 7 },
                 { assert snapshot(got).match() }
             )
@@ -67,8 +67,8 @@ nextflow_process {
             process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
         }
         then {
+            assert process.success
             assertAll(
-                { assert process.success },
                 { assert names(process.out.fastq[0][1]) == pooled },
                 { assert counts(process).pool_reads == 50 && counts(process).subsampled_reads == 50 && counts(process).requested_reads == 100 }
             )
@@ -81,9 +81,9 @@ nextflow_process {
             process { input(moduleTestDir, [ 'empty.fastq.gz', 'lane2.fastq.gz' ]) }
         }
         then {
+            assert process.success
             def got = names(process.out.fastq[0][1])
             assertAll(
-                { assert process.success },
                 { assert got.size() == 10 && got.every { n -> n.startsWith('lane2_') } },
                 { assert counts(process).lanes == [ [ file: 'empty.fastq.gz', reads: 0 ], [ file: 'lane2.fastq.gz', reads: 20 ] ] }
             )
@@ -95,8 +95,8 @@ nextflow_process {
             process { input(moduleTestDir, [ 'empty.fastq.gz' ]) }
         }
         then {
+            assert process.success
             assertAll(
-                { assert process.success },
                 { assert names(process.out.fastq[0][1]) == [] },
                 { assert counts(process).pool_reads == 0 && counts(process).subsampled_reads == 0 }
             )
@@ -146,8 +146,8 @@ nextflow_process {
             process { input(moduleTestDir, [ 'lane1.fastq.gz', 'lane2.fastq.gz' ]) }
         }
         then {
+            assert process.success
             assertAll(
-                { assert process.success },
                 { assert snapshot(process.out).match() }
             )
         }

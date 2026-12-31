@@ -308,10 +308,10 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             // The reference preparation and MultiQC (the read QC and the screen run beside them)
             def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
                 .findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] }
-            assert workflow.success
             // The index is given, so nothing is filtered or built; the bulk path is never checked
             assert names == [ 'GENE_TABLE', 'MULTIQC' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
@@ -338,10 +338,10 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             // The reference preparation and MultiQC (the read QC and the screen run beside them)
             def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
                 .findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] }
-            assert workflow.success
             assert names == [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
@@ -361,10 +361,10 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             // The reference preparation and MultiQC (the read QC and the screen run beside them)
             def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
                 .findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] }
-            assert workflow.success
             assert names == [ 'GENE_TABLE', 'MULTIQC' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
@@ -574,9 +574,9 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             def params_files = new File(params.outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
             def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
-            assert workflow.success
             assert params_files.size() == 1
             assert recorded.popv_mode == 'fast'
             assert recorded.popv_ontology == null
@@ -593,9 +593,9 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             def params_files = new File(params.outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
             def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
-            assert workflow.success
             assert recorded.popv_mode == 'inference'
             assert recorded.popv_ontology == FixtureTables.path('reference')
         }

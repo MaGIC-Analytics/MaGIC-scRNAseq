@@ -80,12 +80,12 @@ nextflow_workflow {
         }
 
         then {
+            assert workflow.success
             def names = tasks(workflow)
             def records = fastqRecords(workflow.out.subsample[0][1])
             def counts = json(workflow.out.subsample_counts[0][1])
             def kraken = reportRows(workflow.out.kraken_report[0][1])
             def gex = screen(workflow).data.PRJ043_S01_gex
-            assert workflow.success
             assertAll(
                 // The csp library is not screened: one subsample, one Kraken2 task, one table row
                 { assert names.count { t -> t.contains('POOLED_SUBSAMPLE') } == 1 },
@@ -154,6 +154,7 @@ nextflow_workflow {
         }
 
         then {
+            assert workflow.success
             def names = tasks(workflow)
             def table = screen(workflow).data
             def k01 = table.PRJ042_K01_gex
@@ -161,7 +162,6 @@ nextflow_workflow {
             def k01_report = workflow.out.kraken_report.find { item -> item[0].id == 'PRJ042_K01_gex' }[1]
             def bracken = workflow.out.bracken_report.find { item -> item[0].id == 'PRJ042_K01_gex' }[1]
             def bracken_top = new File(bracken.toString()).readLines().drop(1).collect { line -> line.split('\t', -1) as List }.max { row -> row[5] as long }
-            assert workflow.success
             assertAll(
                 // Two lanes of 100 reads, fewer than the subsample size: every read is screened
                 { assert k01.lanes == 2 && k01.screened_pool_reads == 200 && k01.reads_screened == 200 },
@@ -220,9 +220,9 @@ nextflow_workflow {
         }
 
         then {
+            assert workflow.success
             def kraken = reportRows(workflow.out.kraken_report[0][1])
             def at_s = kraken.findAll { row -> row[3] == 'S' }.collect { row -> row[1] as long }
-            assert workflow.success
             assertAll(
                 // The case: reads classify at rank S, but fewer than Bracken's threshold of 10
                 { assert at_s.size() > 0 && at_s.max() > 0 && at_s.max() < 10 },
@@ -268,9 +268,9 @@ nextflow_workflow {
         }
 
         then {
+            assert workflow.success
             def names = tasks(workflow)
             def table = screen(workflow).data
-            assert workflow.success
             assertAll(
                 // The empty library is subsampled (an empty subsample) and stops at the guard
                 { assert names.count { t -> t.contains('POOLED_SUBSAMPLE') } == 2 },
@@ -327,8 +327,8 @@ nextflow_workflow {
         }
 
         then {
-            def names = tasks(workflow)
             assert workflow.success
+            def names = tasks(workflow)
             assertAll(
                 // Both guards are bypassed in stub runs, even for the empty stub subsamples; the
                 // vdj_t library is not screened

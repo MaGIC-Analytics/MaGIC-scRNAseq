@@ -25,8 +25,8 @@ nextflow_function {
             }
         }
         then {
-            def items = function.result
             assert function.success
+            def items = function.result
             assertAll(
                 { assert items.size() == 2 },
                 { assert items[0][0] == [ id: 'PRJ042_S05_gex', capture_id: 'PRJ042_S05', sample: 'PRJ042_S05', modality: 'gex', chemistry: 'auto', single_end: true ] },

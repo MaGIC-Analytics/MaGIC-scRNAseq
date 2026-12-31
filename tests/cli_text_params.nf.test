@@ -38,10 +38,10 @@ nextflow_pipeline {
         }
 
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def params_files = new File(outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
             def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
-            assert workflow.success
             assertAll(
                 { assert params_files.size() == 1 },
                 { assert recorded.use_gpu == false && recorded.use_gpu instanceof Boolean },
@@ -93,8 +93,8 @@ nextflow_pipeline {
         }
 
         then {
-            def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
             assert workflow.success
+            def names = workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort()
             assertAll(
                 // The reference preparation without GTF_FILTER (the read QC and the screen run beside it)
                 { assert names.findAll { n -> n in [ 'GENE_TABLE', 'GTF_FILTER', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] } == [ 'GENE_TABLE', 'MULTIQC', 'STAR_GENOMEGENERATE', 'TRANSGENE_APPEND' ] },
@@ -116,10 +116,10 @@ nextflow_pipeline {
         }
 
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def params_files = new File(outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
             def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
-            assert workflow.success
             assert recorded.skip_kraken == true && recorded.use_gpu == true
             // --save_bam TRUE: a BAM for each of the two samples, published to alignments/
             assert starsoloBams(workDir) == [ 'PRJ042_S01.Aligned.sortedByCoord.out.bam', 'PRJ042_S02.Aligned.sortedByCoord.out.bam' ]

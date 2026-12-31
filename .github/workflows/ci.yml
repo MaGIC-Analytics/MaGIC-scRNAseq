@@ -4,7 +4,7 @@
 #     pull them);
 #   - MaGIC-Analytics/MaGIC-TestData readable by this workflow. If it is not public, define the
 #     repository secret MAGIC_CI_READ_TOKEN (a read-only token) and the checkout below uses it
-#     instead of github.token. MaGIC-scRNAseq itself is public, so checking it out needs no token.
+#     instead of github.token. Checking out MaGIC-scRNAseq itself needs no other token.
 #
 # Model: MaGIC-RNAseq's .github/workflows/ci.yml (same action pins, checkout layout, permissions,
 # concurrency and token fallback). Tool versions are those of the magic-devtools image
@@ -18,8 +18,8 @@
 # same form the local nfx wrapper exports.
 #
 # Shards: nf-test's own --shard i/n (round-robin over the ordered list of test cases). Every test
-# of the suite stays within the test profile's limits (4 CPUs, 15 GB), which fit a 4-core 16 GB
-# hosted runner.
+# of the suite stays within the test profile's limits (2 CPUs, 6 GB), which fit the smallest hosted
+# runner (2 CPUs, about 7.7 GB of memory).
 
 name: ci
 

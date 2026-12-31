@@ -76,8 +76,8 @@ nextflow_workflow {
             }
         }
         then {
-            def items = solo(workflow)
             assert workflow.success
+            def items = solo(workflow)
             assertAll(
                 { assert ran(workflow) == [ 'GUNZIP_WHITELIST', 'STAR_STARSOLO', 'STAR_STARSOLO', 'STAR_STARSOLO', 'STAR_STARSOLO' ] },
                 // The emitted map is the capture_meta as given
@@ -116,10 +116,10 @@ nextflow_workflow {
             }
         }
         then {
+            assert workflow.success
             def items = solo(workflow)
             def geometry = [ PRJ043_3P2: [ 10, 'Forward' ], PRJ043_3P3: [ 12, 'Forward' ], PRJ043_3P4: [ 12, 'Forward' ], PRJ043_5P2: [ 10, 'Reverse' ], PRJ043_5P3: [ 12, 'Reverse' ] ]
             def mapped = { id -> SoloOutput.summary("${items[id][1]}/GeneFull_Ex50pAS/Summary.csv")['Reads Mapped to GeneFull_Ex50pAS: Unique GeneFull_Ex50pAS'] as double }
-            assert workflow.success
             assertAll(
                 { geometry.each { id, expected ->
                     assert command(items[id]).contains(" --soloCBstart 1 --soloCBlen 16 --soloUMIstart 17 --soloUMIlen ${expected[0]} --soloStrand ${expected[1]} ")
@@ -186,8 +186,8 @@ nextflow_workflow {
             }
         }
         then {
-            def items = solo(workflow)
             assert workflow.success
+            def items = solo(workflow)
             assertAll(
                 { assert ran(workflow) == [ 'GUNZIP_WHITELIST', 'STAR_STARSOLO', 'STAR_STARSOLO' ] },
                 { assert items.PRJ043_S02[0] == [ id: 'PRJ043_S02', chemistry: '10x_5p_v2', aligner: 'starsolo', pool_type: 'none' ] },

@@ -22,6 +22,7 @@ nextflow_pipeline {
         }
 
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def samples = [ 'PRJ043_S01', 'PRJ043_S02' ]
             def report = new File(outdir, 'multiqc/multiqc_report.html')
@@ -30,7 +31,6 @@ nextflow_pipeline {
             def manifest = QcBundle.manifest(outdir)
             def bundle = QcBundle.folder(outdir)
             def rows = QcBundle.table(outdir, 'samples').collectEntries { row -> [ (row.sample): row ] }
-            assert workflow.success
             assertAll(
                 // log lines are in the run's own log, not in workflow.stdout
                 { assert new File("${metaDir}/nextflow.log").text.contains('a run from FASTQ files or matrices ends after the quality control of each sample, its bundle and MultiQC') },

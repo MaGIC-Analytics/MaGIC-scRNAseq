@@ -18,6 +18,7 @@ nextflow_workflow {
             }
         }
         then {
+            assert workflow.success
             def tenx  = [ '10x_3p', '10x_3p_v2', '10x_3p_v3', '10x_3p_v4', '10x_5p', '10x_5p_v2', '10x_5p_v3', 'auto', 'unknown' ]
             def flex  = [ '10x_flex' ]
             def parse = [ 'parse_v1', 'parse_v2', 'parse_v3', 'parse_v4' ]
@@ -34,7 +35,6 @@ nextflow_workflow {
             def expected = table.collectMany { method, chemistries, with_unfiltered, without ->
                 chemistries.collectMany { chemistry -> [ "${method} ${chemistry} unfiltered: ${with_unfiltered}".toString(), "${method} ${chemistry} filtered_only: ${without}".toString() ] }
             }
-            assert workflow.success
             assert expected.size() == 5 * 14 * 2
             assert workflow.out.steps.sort() == expected.sort()
         }

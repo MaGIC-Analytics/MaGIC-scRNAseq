@@ -38,11 +38,11 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def dirs = taskDirs(workDir)
             def star = mqcTable(new File(outdir, 'multiqc/multiqc_data/multiqc_star.txt')).collectEntries { row -> [ (row.Sample): row ] }
             def summary = { sample -> SoloOutput.summary(new File(dirs[sample], "${sample}.Solo.out/GeneFull_Ex50pAS/Summary.csv")) }
-            assert workflow.success
             assertAll(
                 { assert dirs.keySet() == samples as Set },
                 // The called cells are the 200 cells of each sample; no background barcode is called
@@ -75,8 +75,8 @@ nextflow_pipeline {
             }
         }
         then {
-            def outdir = new File(params.outdir)
             assert workflow.success
+            def outdir = new File(params.outdir)
             assertAll(
                 { assert !workflow.trace.tasks().any { t -> t.name.contains(':GTF_FILTER') } },
                 // The same files with the same bytes, the gzipped ones unpacked. Nothing is left out:
@@ -103,6 +103,7 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def matrices = { sample, feature, kind -> new File(outdir, "align_matrices/${sample}.Solo.out/${feature}/${kind}") }
             def expected = { sample, feature -> FixtureTables.path("expected/${sample}/Solo.out/${feature}/raw", 'pbmc_tiny') }
@@ -111,7 +112,6 @@ nextflow_pipeline {
             def types = SoloOutput.lines(FixtureTables.path('reference/genes.gtf.gz', 'pbmc_tiny'))
                 .findAll { line -> line.split('\t').size() > 2 && line.split('\t')[2] == 'gene' }
                 .collectEntries { line -> [ ((line =~ /gene_id "([^"]+)"/)[0][1]): (line =~ /gene_type "([^"]+)"/)[0][1] ] }
-            assert workflow.success
             assertAll(
                 { assert outdir.list().sort() == [ 'align_matrices', 'alignments', 'multiqc', 'pipeline_info', 'reference', 'secondary' ] },
                 // --save_bam: the BAM of each capture and nothing else

@@ -39,10 +39,10 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def data = new File(outdir, 'multiqc/multiqc_data')
             def names = taskNames(workflow)
-            assert workflow.success
             assertAll(
                 // One FastQC task per library (two libraries of two lanes), no task of the screen
                 { assert names.count { n -> n == 'FASTQC' } == 2 },
@@ -67,13 +67,13 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def data = new File(outdir, 'multiqc/multiqc_data')
             def names = taskNames(workflow)
             def fastqc = mqcTable(new File(data, 'multiqc_fastqc.txt')).collectEntries { row -> [ (row.Sample): row ] }
             def table = mqcTable(new File(data, 'multiqc_kraken_screening_table.txt')).collectEntries { row -> [ (row.Sample): row ] }
             def general = mqcTable(new File(data, 'multiqc_general_stats.txt')).collect { row -> row.Sample }
-            assert workflow.success
             assertAll(
                 { assert names.count { n -> n == 'FASTQC' } == 2 && names.count { n -> n == 'POOLED_SUBSAMPLE' } == 2 },
                 { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info', 'secondary' ] },
@@ -120,11 +120,11 @@ nextflow_pipeline {
             }
         }
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def names = taskNames(workflow)
             def table = mqcTable(new File(outdir, 'multiqc/multiqc_data/multiqc_kraken_screening_table.txt')).collectEntries { row -> [ (row.Sample): row ] }
             def libraries = [ 'PRJ042_K01_gex', 'PRJ043_S01_gex' ]
-            assert workflow.success
             assertAll(
                 { assert outdir.list().sort() == [ 'bracken', 'fastqc', 'kraken2', 'krona', 'multiqc', 'pipeline_info', 'secondary' ] },
                 // FastQC: both reads of every library under the library's name

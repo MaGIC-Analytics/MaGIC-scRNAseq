@@ -237,9 +237,9 @@ nextflow_function {
             }
         }
         then {
+            assert function.success
             def lists = "${projectDir}/tests/fixtures/starsolo_whitelists".toString()
             def two = 'has more than one column (line 1): a STARsolo whitelist holds one barcode per line; a translation table is not one'
-            assert function.success
             assert function.result.errors == [
                 "starsolo_whitelists entry 10x_3p_v2 '${lists}/two_columns.txt' ${two}".toString(),
                 "starsolo_whitelists entry 10x_3p_v3 '${lists}/two_columns.txt.gz' ${two}".toString(),

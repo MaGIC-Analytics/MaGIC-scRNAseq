@@ -35,10 +35,10 @@ nextflow_pipeline {
         }
 
         then {
+            assert workflow.success
             def outdir = new File(params.outdir)
             def names = workflow.trace.tasks().collect { t -> t.name }
             assert !new File(new File(params.outdir).parentFile, 'time_limit_reached').exists()
-            assert workflow.success
             assertAll(
                 // The reference preparation (STARsolo, so the STAR index), the read QC and the
                 // contaminant screen of the two libraries (the test profile's database is an archive,
