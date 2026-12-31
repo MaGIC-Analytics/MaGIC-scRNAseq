@@ -83,13 +83,24 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       # The Docker images of one shard and the test work directories do not fit the hosted
-      # runner's free disk space as it comes once the analysis images are pulled.
+      # runner's free disk space as it comes: the three analysis images are about 31 GB unpacked,
+      # a layer is held compressed while it is unpacked, and a stub run pulls them too. The step
+      # removes preinstalled tool chains that no step of this job uses (Java, Node and Docker
+      # stay); a path that the runner image does not have is skipped.
       - name: Free disk space
         run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+          sudo rm -rf \
+            /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/Python \
+            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium \
+            /usr/local/share/boost /usr/local/julia* /usr/share/miniconda /home/linuxbrew \
+            /opt/az /opt/microsoft /opt/google /usr/lib/google-cloud-sdk /usr/lib/firefox \
+            /usr/local/aws-cli /usr/local/aws-sam-cli
           sudo docker image prune --all --force
-          df -h /
+          df -h
+          docker info --format 'Docker {{.ServerVersion}}, storage driver {{.Driver}}, root {{.DockerRootDir}}'
 
       - name: Check out MaGIC-scRNAseq
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -127,3 +138,10 @@ jobs:
       - name: Run nf-test (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
         working-directory: magic-scrnaseq
         run: nf-test test --profile +docker --ci --verbose --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      # What the shard used, also when it failed: the figures to size the step above with.
+      - name: Disk space used
+        if: always()
+        run: |
+          df -h
+          docker system df
