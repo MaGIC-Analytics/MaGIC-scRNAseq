@@ -27,6 +27,10 @@ custom_css_files:
 show_analysis_paths: false
 no_ai: true
 
+# No question to multiqc.info about a newer version: a run contacts no outside service for it, and
+# the task does not wait for a network that is not there
+no_version_check: true
+
 # A title would otherwise rename the report and the data directory
 output_fn_name: multiqc_report.html
 data_dir_name: multiqc_data

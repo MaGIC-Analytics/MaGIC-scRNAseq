@@ -76,6 +76,8 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
 - `--qc_min_genes` and `--qc_min_counts` have no default of their own: the `--assay_type` preset (200
   genes, 500 counts) applies unless they are given.
 - `--min_cells_per_sample` is at least 1.
+- MultiQC does not ask multiqc.info whether a newer version exists (`no_version_check` in
+  `assets/multiqc_config.yml`): a run contacts no outside service for it.
 
 ### `Fixed`
 
