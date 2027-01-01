@@ -1,0 +1,54 @@
+// The options the pipeline's configuration gives QUARTO_ASSEMBLE, on frozen pages of a report with every
+// stage: a menu holds the pages that were rendered, and one without a page is left out. The
+// menus are those of the conventions file, as the workflow hands them on.
+nextflow_process {
+
+    name "Test the menus of the report"
+    script "../../modules/magic/quarto/assemble/main.nf"
+    process "QUARTO_ASSEMBLE"
+    tag "report"
+
+    def menus = new org.yaml.snakeyaml.Yaml().load(new File('assets/notebooks/magic_conventions.yml').text).menus
+        .collect { menu -> [ label: menu.label, stages: menu.stages ] }
+    def label = { String stage -> menus.find { menu -> stage in menu.stages }.label }
+
+    [
+        [ 'the pages of this version, no menu', [ '00_summary', '10_qc_doublets' ], [ '10_qc_doublets' ] ],
+        [ 'both pseudobulk pages', [ '00_summary', '10_qc_doublets', '50_pseudobulk_de', '55_pseudobulk_pathways', '90_vdj' ],
+          [ '10_qc_doublets', [ '50_pseudobulk_de', '55_pseudobulk_pathways' ], '90_vdj' ] ],
+        [ 'one pseudobulk page, a menu of one entry', [ '00_summary', '55_pseudobulk_pathways' ], [ [ '55_pseudobulk_pathways' ] ] ],
+        [ 'two menus', [ '00_summary', '40_composition', '50_pseudobulk_de', '60_programs_tfs', '85_cnv' ],
+          [ [ '40_composition', '50_pseudobulk_de' ], [ '60_programs_tfs', '85_cnv' ] ] ],
+    ].each { what, pages, expected ->
+        test("menus - ${what}") {
+            when {
+                params {
+                    outdir = "$outputDir"
+                }
+                process {
+                    """
+                    def frozen = params.magic_testdata_base + '/scrnaseq/report_menus/frozen'
+                    def pages  = ${pages.inspect()}
+                    input[0] = [
+                        [ id: 'PRJ042', menus: ${menus.inspect()} ],
+                        pages.collect { page -> file("\${frozen}/\${page}.qmd", checkIfExists: true) },
+                        pages.collect { page -> file("\${frozen}/\${page}.params.yml", checkIfExists: true) },
+                        pages.collect { page -> file("\${frozen}/_freeze/\${page}", checkIfExists: true) }
+                    ]
+                    input[1] = file("${baseDir}/modules/magic/quarto/assemble/assets/theme", checkIfExists: true)
+                    input[2] = []
+                    """
+                }
+            }
+            then {
+                assert process.success
+                def project = new org.yaml.snakeyaml.Yaml().load(new File(process.out.project[0][1].toString()).text)
+                // Entries of the navigation bar: a page, or a menu with its pages
+                def entries = project.website.navbar.left.collect { entry -> entry instanceof Map ? [ entry.text, entry.menu.collect { page -> page - '.qmd' } ] : entry - '.qmd' }
+                assert project['magic-landing'] == '00_summary'
+                assert entries == [ '00_summary' ] + expected.collect { entry -> entry instanceof List ? [ label(entry[0]), entry ] : entry }
+                assert new File(process.out.report[0][1].toString()).list().sort() == (pages.collect { page -> "${page}.html".toString() } + [ 'index.html' ]).sort()
+            }
+        }
+    }
+}

@@ -1,0 +1,92 @@
+// Which pages of assets/notebooks/ a run renders, and the menus of the conventions file, as functions
+nextflow_function {
+
+    name "Test the pages of the report"
+    script "../../workflows/scrnaseq.nf"
+    tag "functions"
+    tag "report"
+
+    test("every page has its notebook under the title of the conventions file and is in the map of pages") {
+        function "notebookStages"
+        when {
+            function {
+                """
+                """
+            }
+        }
+        then {
+            assert function.success
+            def folder = new File("${baseDir}/assets/notebooks")
+            def conventions = new org.yaml.snakeyaml.Yaml().load(new File(folder, 'magic_conventions.yml').text)
+            def pages = conventions.pages.collectEntries { page -> [ (page.stage): page ] }
+            def notebooks = folder.list().findAll { name -> name.endsWith('.qmd') }.collect { name -> name - '.qmd' }.sort()
+            assert function.result.collect { page -> page.stage } == notebooks
+            assert function.result.every { page -> new File(folder, "${page.stage}.qmd").readLines().contains("title: ${pages[page.stage].title}".toString()) }
+            assert function.result.findAll { page -> page.reads != null }.every { page -> page.reads == pages[page.stage].modules }
+        }
+    }
+
+    test("the kernels file names the version of the pipeline and the kernel of every page") {
+        function "notebookStages"
+        when {
+            function {
+                """
+                """
+            }
+        }
+        then {
+            assert function.success
+            def kernels = new groovy.json.JsonSlurper().parse(new File("${baseDir}/assets/magic_kernels.json"))
+            def version = (new File("${baseDir}/nextflow.config").text =~ /(?m)^\s*version\s*=\s*'([^']+)'/)[0][1]
+            assert kernels.pipeline == 'magic-scrnaseq' && kernels.pipeline_version == version
+            assert kernels.notebooks.keySet().sort() == function.result.collect { page -> "${page.stage}.qmd".toString() }.sort()
+            kernels.notebooks.each { notebook, kernel ->
+                def tier = kernels.tiers.find { t -> t.kernel_name == kernel }
+                def lines = new File("${baseDir}/assets/notebooks/${notebook}").readLines()
+                assert lines.contains("    name: ${kernel}".toString()) && lines.contains("    display_name: ${tier.display_name}".toString())
+            }
+        }
+    }
+
+    [
+        [ 'the QC bundle alone', [ 'qc_doublets' ], [ '00_summary', '10_qc_doublets' ] ],
+        [ 'another bundle: the summary alone', [ 'integration' ], [ '00_summary' ] ],
+        [ 'both bundles: every page', [ 'integration', 'qc_doublets' ], [ '00_summary', '10_qc_doublets', '55_two_bundles' ] ],
+        [ 'no bundle: no page', [], [] ],
+    ].each { what, keys, expected ->
+        test("pages - ${what}") {
+            function "renderedStages"
+            when {
+                function {
+                    """
+                    input[0] = [ [ stage: '00_summary', reads: null ], [ stage: '10_qc_doublets', reads: [ 'qc_doublets' ] ], [ stage: '55_two_bundles', reads: [ 'qc_doublets', 'integration' ] ] ]
+                    input[1] = ${keys.inspect()}
+                    """
+                }
+            }
+            then {
+                assert function.success
+                assert function.result.collect { page -> page.stage } == expected
+            }
+        }
+    }
+
+    test("menus - every stage of a menu is a page of the conventions file, and in one menu only") {
+        function "conventionsMenus"
+        when {
+            function {
+                """
+                input[0] = file("${baseDir}/assets/notebooks/magic_conventions.yml", checkIfExists: true)
+                """
+            }
+        }
+        then {
+            assert function.success
+            def pages = new org.yaml.snakeyaml.Yaml().load(new File("${baseDir}/assets/notebooks/magic_conventions.yml").text).pages.collect { page -> page.stage }
+            def stages = function.result.collectMany { menu -> menu.stages }
+            assert function.result.every { menu -> menu.label && menu.stages }
+            assert stages.every { stage -> stage in pages } && stages.unique(false) == stages
+            assert '50_pseudobulk_de' in stages && '55_pseudobulk_pathways' in stages
+        }
+    }
+}

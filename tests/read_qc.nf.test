@@ -34,6 +34,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir      = "$outputDir"
+                skip_report = true
                 input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
                 skip_kraken = true
             }
@@ -62,6 +63,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir             = "$outputDir"
+                skip_report        = true
                 input              = FixtureTables.write('pbmc_tiny.csv', [ 'sample,fastq_1,fastq_2,modality,chemistry' ] + tinyRows(), outputDir)
                 kraken_subsample_n = 10000
             }
@@ -112,6 +114,7 @@ nextflow_pipeline {
             }
             params {
                 outdir         = "$outputDir"
+                skip_report    = true
                 input          = FixtureTables.write('with_positive_control.csv', [ 'sample,fastq_1,fastq_2,modality,chemistry', tinyRows()[0],
                     "PRJ042_K01,${control_1.canonicalPath},${control_2},gex,10x_3p_v3".toString() ], outputDir)
                 // One lane has too few background droplets for the profile's CellBender numbers

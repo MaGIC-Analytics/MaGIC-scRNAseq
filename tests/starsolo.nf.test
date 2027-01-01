@@ -33,6 +33,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir      = "$outputDir"
+                skip_report = true
                 input       = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
                 skip_kraken = true
             }
@@ -68,6 +69,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir               = "$outputDir"
+                skip_report          = true
                 input                = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
                 skip_kraken          = true
                 skip_gtf_filter      = true
@@ -95,6 +97,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir               = "$outputDir"
+                skip_report          = true
                 input                = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
                 skip_kraken          = true
                 save_bam             = true

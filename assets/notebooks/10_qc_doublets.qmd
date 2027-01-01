@@ -1,0 +1,350 @@
+---
+title: QC
+jupyter:
+  jupytext:
+    text_representation:
+      extension: .qmd
+      format_name: quarto
+  kernelspec:
+    display_name: MaGIC Python scRNA-seq (magic-py-sc-core)
+    language: python
+    name: magic-py-sc-core
+---
+
+
+```{python}
+#| label: setup
+#| echo: false
+import anndata
+
+import magic_notebook as mn
+import magic_sc_qc_plots as plots
+
+nb = mn.magic_open("10_qc_doublets.params.yml")
+conv = nb.conv
+qc = mn.magic_bundle(nb, "qc_doublets")
+GATES = conv["text"]["gate_label"]
+TEXT = dict(conv["text"]["page_text"]["qc_doublets"])
+LABEL = conv["text"]["page_labels"]["qc_doublets"]
+settings = plots.plot_settings(conv)
+seed = mn.magic_seed(conv, mn.magic_run_value(nb, "qc_doublets_seed"))
+# The checkpoint: obs holds every called cell of every sample, and every number is counted on it or read
+# from a table made of all cells. `cells` is what the figures of single cells draw.
+checkpoint = anndata.read_h5ad(mn.magic_artifact_file(qc, "checkpoint"))
+obs = checkpoint.obs
+cells = plots.cells_of(obs, checkpoint.obsm["X_umap"])
+table = {a["kind"]: mn.magic_artifact_data(qc, a["kind"]) for a in qc.artifacts if a["type"] == "table"}
+samples = table["samples"]
+filtering = mn.magic_run_value(nb, "doublet_action") == "filter"
+count = {
+    "called": len(obs), "failed": int((~obs["qc_pass"]).sum()), "kept": int(obs["keep"].sum()),
+    "doublet": int((obs["doublet_consensus"] & obs["qc_pass"]).sum()),
+}
+with_cells = samples[samples["cells_called"] > 0]
+panels_left_out = with_cells.loc[~with_cells["panels_drawn"].astype(bool), "sample"].tolist()
+assay = mn.magic_run_value(nb, "assay_type")
+values = dict(
+    mn.magic_text_values(nb), samples=len(samples), cells_called=f"{count['called']:,}", cells_kept=f"{count['kept']:,}",
+    doublet_clause=TEXT.pop("doublet_clause") if filtering else "", assay=conv["text"]["value_label"].get(assay, assay),
+    nmads=mn.magic_fmt(mn.magic_run_value(nb, "qc_nmads")), min_cells=mn.magic_run_value(nb, "min_cells_per_sample"),
+    solo_min_cells=mn.magic_fmt(float(table["doublets"]["solo_min_cells"].max())),
+)
+if not filtering:
+    values["doublet_clause"] = TEXT["flag_clause"]
+
+
+# What stands in place of a figure of cells when the run has none
+nothing = mn.tag("p", {"class": "magic-caption"}, LABEL["nothing"])
+
+
+def text(name, **more):
+    return mn.magic_text(TEXT, name, dict(values, **more))
+
+
+def percent(part, whole):
+    return f"{100 * part / whole:.1f}" if whole else "0"
+
+
+def static(kind, figure):
+    """A figure of the bundle drawn again here, with its title, its caption and the path of its PDF."""
+    arts = mn.magic_artifacts(qc, kind, formats=["png", "pdf"])
+    return mn.magic_module_figure(nb, arts, mn.magic_drawn_figure(figure, arts[0]["title"], conv))
+
+
+def both(kind, interactive, figure):
+    """The interactive figure of a table, with the static one folded under it."""
+    art = mn.magic_artifacts(qc, kind, formats="png")[0]
+    return mn.magic_figure(id="interactive." + kind, interactive=mn.magic_page_figure(interactive, conv), title=art["title"], caption=mn.magic_caption(conv, art),
+                           static=static(kind, figure), static_label=LABEL["static"])
+```
+
+```{python}
+#| label: introduction
+#| echo: false
+none_left = mn.magic_none_left(nb)
+in_dropped = int(samples.loc[samples["status"] != "ok", "cells_kept"].sum())
+
+
+def note(name, part, **more):
+    return mn.magic_fill(LABEL[name], {"share": percent(part, count["called"]), **more})[0]
+
+
+mn.TagList(
+    text("intro"),
+    none_left or mn.magic_status_note(nb, "qc_doublets"),
+    mn.magic_numbers([
+        ("samples", LABEL["samples"], f"{len(samples):,}", mn.magic_fill(LABEL["samples_note"], {"dropped": len(table["dropped_samples"])})[0]),
+        ("cells_called", LABEL["cells_called"], f"{count['called']:,}", None),
+        ("cells_failed", LABEL["cells_failed"], f"{count['failed']:,}", note("share_note", count["failed"])),
+        ("cells_doublet", LABEL["cells_doublet" if filtering else "cells_doublet_flagged"], f"{count['doublet']:,}",
+         note("doublet_note" if filtering else "doublet_flagged_note", count["doublet"])),
+        ("cells_kept", LABEL["cells_kept"], f"{count['kept']:,}", note("kept_dropped_note" if in_dropped else "share_note", count["kept"], n=f"{in_dropped:,}")),
+    ]),
+    mn.magic_warning_boxes(nb, "qc_doublets", conv["text"]["qc_warnings"], values, leave_out=("sample_dropped",) if none_left else ()),
+    text("limits", drawn=len(with_cells) - len(panels_left_out), n=len(with_cells), ids=mn.magic_id_list(panels_left_out, conv)) if panels_left_out else None,
+    text("subsample", drawn=f"{len(cells):,}", n=f"{len(obs):,}") if len(cells) < len(obs) else None,
+    mn.magic_module_warnings(nb, "qc_doublets"),
+)
+```
+
+## Cells kept
+
+```{python}
+#| label: attrition-text
+#| echo: false
+text("attrition")
+```
+
+```{python}
+#| label: attrition
+both("attrition", plots.attrition_interactive(samples, settings), plots.attrition(samples, settings))
+```
+
+```{python}
+#| label: attrition-steps
+steps = table["attrition"]
+wide = steps.pivot(index="sample", columns="step", values="cells").reindex(index=samples["sample"], columns=steps["step"].unique())
+wide = wide.rename(columns=LABEL["step_columns"]).rename_axis(index=LABEL["sample"], columns=None).reset_index()
+art = mn.magic_artifacts(qc, "attrition", formats="tsv")[0]
+mn.magic_table(wide, conv, id="attrition", title=LABEL["steps"], caption=mn.magic_caption(conv, art), file=art["path"], decorate=mn.magic_wrapped_header)
+```
+
+```{python}
+#| label: dropped-samples
+#| echo: false
+dropped = table["dropped_samples"]
+if len(dropped):
+    art = mn.magic_artifacts(qc, "dropped_samples")[0]
+    shown = dropped.assign(reason=[mn.magic_step_reason(r, conv) for r in dropped["reason"]], largest_loss=[GATES.get(s, mn.magic_step_reason(s, conv)) for s in dropped["largest_loss"]])
+    display(mn.magic_table(mn.magic_rename_columns(shown, LABEL["dropped_columns"]), conv, id="dropped_samples", title=LABEL["dropped"], caption=mn.magic_caption(conv, art), file=art["path"],
+                           decorate=mn.magic_wrapped_header))
+```
+
+## QC thresholds
+
+```{python}
+#| label: thresholds-text
+#| echo: false
+text("thresholds")
+```
+
+```{python}
+#| label: gates
+if mn.magic_artifacts(qc, "gates"):
+    heat = plots.gates_interactive(table["thresholds"], settings)
+    # 0% in a faint gray instead of white, which would shine on the dark page
+    heat.update_traces(colorscale=[(0, "rgba(127,127,127,0.12)"), *heat.data[0].colorscale[1:]])
+    heat.update_xaxes(showgrid=False).update_yaxes(showgrid=False)
+    display(both("gates", heat, plots.gates(table["thresholds"], settings)))
+else:
+    display(nothing)
+```
+
+```{python}
+#| label: thresholds
+limits = table["thresholds"]
+source = conv["text"]["limit_from"]
+shown = limits.assign(
+    gate=[GATES.get(g, g) for g in limits["gate"]],
+    failing_pct=(100 * limits["fraction_failing"]).round(2),
+    applied_from=[source.get(v, "") for v in limits["applied_from"]],
+    **{c: limits[c].astype(float).round(2) for c in ("applied", "hard", "mad_bound")},
+)
+mn.magic_table(mn.magic_rename_columns(shown, LABEL["limit_columns"], values), conv, id="thresholds", title=LABEL["limits"],
+               caption=mn.magic_caption(conv, mn.magic_artifacts(qc, "thresholds")[0]), file=mn.magic_artifacts(qc, "thresholds")[0]["path"], decorate=mn.magic_wrapped_header)
+```
+
+## Quality metrics
+
+```{python}
+#| label: metrics-text
+#| echo: false
+text("metrics")
+```
+
+```{python}
+#| label: metric-violins
+# At most max_samples samples per figure, so that names and shapes stay readable
+if mn.magic_artifacts(qc, "metric_violins"):
+    order = [s for s in samples["sample"] if (cells["sample"] == s).any()]
+    step = settings["max_sample_panels"]
+    parts = [order[i:i + step] for i in range(0, len(order), step)]
+    panes = {f"part{k + 1}": static("metric_violins", plots.metric_violins(cells[cells["sample"].isin(part)], limits, settings)) for k, part in enumerate(parts)}
+    names_of_parts = [mn.magic_fill(LABEL["violins"], {"first": 1 + k * step, "last": k * step + len(part)})[0] for k, part in enumerate(parts)]
+    display(mn.magic_tabs(panes, labels=names_of_parts, nav="samples", conv=conv, label=LABEL["violins_nav"]) if len(parts) > 1 else panes["part1"])
+else:
+    display(nothing)
+```
+
+```{python}
+#| label: metric-quantiles
+quantiles = table["metric_quantiles"]
+
+
+def quantile_boxes(metric):
+    fig = plots.metric_quantiles_interactive(quantiles, metric, settings)
+    if plots.METRICS[metric][1]:
+        # a logarithmic axis with the few round numbers of the static figures
+        drawn = quantiles[quantiles["metric"] == metric]
+        fig.update_yaxes(tickvals=plots._log_ticks(max(1, drawn["q05"].min()), max(1, drawn["q95"].max())), tickformat=",.0f")
+    return mn.magic_figure(id="quantiles." + metric, interactive=mn.magic_page_figure(fig, conv))
+
+
+shown = [m for m in plots.METRICS if (quantiles["metric"] == m).any()]
+if shown:
+    panes = {m: quantile_boxes(m) for m in shown}
+    display(mn.tag("div", {"class": "magic-artifact"}, mn.tag("p", {"class": "magic-artifact-title"}, mn.tag("strong", None, LABEL["quantiles"])),
+                   mn.tag("p", {"class": "magic-caption"}, conv["captions"]["figures"]["metric_quantiles"]),
+                   mn.magic_tabs(panes, labels=[LABEL["metric_label"][m] for m in shown], nav="metric", conv=conv, label=LABEL["quantiles_nav"])))
+else:
+    display(nothing)
+```
+
+```{python}
+#| label: counts-genes
+static("counts_genes", plots.counts_against_genes(cells, settings)) if mn.magic_artifacts(qc, "counts_genes") else nothing
+```
+
+## Ambient RNA
+
+```{python}
+#| label: ambient-text
+#| echo: false
+text("ambient")
+```
+
+```{python}
+#| label: ambient
+ambient = table["ambient"]
+both("ambient", plots.ambient_interactive(ambient, settings), plots.ambient(ambient, settings))
+```
+
+```{python}
+#| label: ambient-table
+art = mn.magic_artifacts(qc, "ambient", formats="tsv")[0]
+shown = ambient.assign(
+    method=[conv["text"]["method_label"].get(m, m) for m in ambient["method"]], reason=[mn.magic_step_reason(r, conv) for r in ambient["skip_reason"]],
+    removed_pct=(100 * ambient["fraction_removed"].astype(float)).round(2),
+)
+mn.magic_table(mn.magic_rename_columns(shown, LABEL["ambient_columns"]), conv, id="ambient", title=art["title"], caption=mn.magic_caption(conv, art), file=art["path"],
+               decorate=mn.magic_wrapped_header)
+```
+
+## Doublets
+
+```{python}
+#| label: doublets-text
+#| echo: false
+text("doublets")
+```
+
+```{python}
+#| label: doublet-rates
+doublets = table["doublets"]
+rates = plots.doublet_rates_interactive(doublets, settings)
+rates.update_traces(marker_color=conv["colours"]["reference_mark"], selector={"name": "expected"})
+rates.update_layout(margin_t=70, height=rates.layout.height + 30)
+both("doublet_rates", rates, plots.doublet_rates(doublets, settings))
+```
+
+```{python}
+#| label: doublet-scores
+static("doublet_scores", plots.doublet_scores(cells, settings)) if mn.magic_artifacts(qc, "doublet_scores") else nothing
+```
+
+```{python}
+#| label: doublets-table
+art = mn.magic_artifacts(qc, "doublets")[0]
+shown = doublets.assign(
+    caller=[plots.CALLER_NAMES.get(c, c) for c in doublets["caller"]], reason=[mn.magic_step_reason(r, conv) for r in doublets["skip_reason"]],
+    rate_pct=(100 * doublets["doublet_rate"].astype(float)).round(2), expected_pct=(100 * doublets["expected_rate"].astype(float)).round(2),
+)
+mn.magic_table(mn.magic_rename_columns(shown, LABEL["doublet_columns"]), conv, id="doublets", title=art["title"], caption=mn.magic_caption(conv, art), file=art["path"],
+               decorate=mn.magic_wrapped_header)
+```
+
+## Preliminary embedding
+
+```{python}
+#| label: embedding-text
+#| echo: false
+text("embedding")
+```
+
+```{python}
+#| label: embedding
+panes = {}
+if mn.magic_artifacts(qc, "embedding_state"):
+    panes["state"] = static("embedding_state", plots.embedding_state(cells, settings))
+    panes["clusters"] = static("embedding_clusters", plots.embedding_clusters(cells, settings, seed))
+if mn.magic_artifacts(qc, "clusters", formats="png"):
+    # the same samples as the static figure
+    drawn = table["clusters"][table["clusters"]["sample"].isin(plots.panel_samples(dict.fromkeys(table["clusters"]["sample"]), settings))]
+    panes["composition"] = both("clusters", plots.clusters_interactive(drawn, settings), plots.clusters(table["clusters"], settings))
+if "markers" in table and len(table["markers"]):
+    def marker_view(markers):
+        percent_in, percent_out = (100 * markers[c].astype(float) for c in ("pct_in", "pct_out"))
+        named = markers.assign(gene=markers["gene_symbol"].fillna(markers["gene_id"]), pct_in=percent_in, pct_out=percent_out)
+        return mn.magic_rename_columns(named, LABEL["marker_columns"])
+    panes["markers"] = mn.magic_artifact_table(qc, mn.magic_artifacts(qc, "markers")[0], conv, max_rows=conv["tables"]["marker_rows"],
+                                               decorate=mn.magic_wrapped_header, transform=marker_view)
+mn.magic_tabs(panes, labels=[LABEL["embedding_tabs"][k] for k in panes], nav="embedding", conv=conv, label=LABEL["embedding_nav"]) if panes else nothing
+```
+
+## Captures
+
+```{python}
+#| label: captures-text
+#| echo: false
+text("captures")
+```
+
+```{python}
+#| label: captures
+def capture_table(kind):
+    def words(df):
+        named = df.assign(source=[conv["text"]["source_label"].get(s, s) for s in df["source"]]) if "source" in df else df
+        return mn.magic_rename_columns(named, LABEL["capture_columns"][kind])
+    return mn.magic_artifact_table(qc, mn.magic_artifacts(qc, kind)[0], conv, transform=words, decorate=mn.magic_wrapped_header)
+
+
+mn.TagList(capture_table("captures"), capture_table("capture_metrics"))
+```
+
+## Output files
+
+```{python}
+#| label: files
+#| echo: false
+mn.TagList(mn.magic_files(nb, "qc_doublets", headings=conv["text"]["files_columns"]), mn.magic_footer(nb))
+```
+
+## Extend this analysis
+
+The cell below is a starting point: edit it or add cells after it. Every object loaded above is available.
+
+```{python}
+#| label: extend-example
+# Called and kept cells by cell-cycle phase
+obs.groupby(["sample", "phase"], observed=True)["keep"].agg(called="size", kept="sum")
+```

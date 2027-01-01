@@ -17,6 +17,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir         = "$outputDir"
+                skip_report    = true
                 input          = null
                 input_matrices = FixtureTables.write('one_sample.csv', [ 'sample,format,filtered_matrix,raw_matrix,chemistry', FixtureTables.matrixRow('PRJ043_S01') ], outputDir)
                 ambient_method = 'soupx'

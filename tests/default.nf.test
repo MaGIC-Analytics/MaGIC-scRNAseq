@@ -33,7 +33,7 @@ nextflow_pipeline {
             def rows = QcBundle.table(outdir, 'samples').collectEntries { row -> [ (row.sample): row ] }
             assertAll(
                 // log lines are in the run's own log, not in workflow.stdout
-                { assert new File("${metaDir}/nextflow.log").text.contains('a run from FASTQ files or matrices ends after the quality control of each sample, its bundle and MultiQC') },
+                { assert new File("${metaDir}/nextflow.log").text.contains('a run from FASTQ files or matrices ends after the quality control of each sample, its bundle, the report and MultiQC') },
                 { assert outdir.list().sort() == [ 'krona', 'multiqc', 'pipeline_info', 'secondary' ] },
                 { assert report.isFile() && report.text.contains('MaGIC scRNA-seq QC report') },
                 { assert new File(outdir, 'multiqc/multiqc_data/multiqc_data.json').isFile() },
@@ -72,7 +72,9 @@ nextflow_pipeline {
             def kinds = [ 'ambient', 'attrition', 'capture_metrics', 'captures', 'clusters', 'doublets', 'dropped_samples', 'markers', 'medians', 'metric_quantiles', 'samples', 'thresholds' ]
             def figures = [ 'ambient', 'attrition', 'clusters', 'counts_genes', 'doublet_rates', 'doublet_scores', 'embedding_clusters', 'embedding_state', 'gates', 'metric_violins' ]
             assertAll(
-                { assert new File(outdir, 'secondary').list() == [ 'magic_scrnaseq.qc_doublets' ] },
+                { assert new File(outdir, 'secondary').list().sort() == [ 'magic_scrnaseq.qc_doublets', 'notebooks', 'report' ] },
+                { assert new File(outdir, 'pipeline_info/magic_kernels.json').isFile() },
+                { assert new File(outdir, 'secondary/report').list().sort() == [ '00_summary.html', '10_qc_doublets.html', 'index.html' ] },
                 { assert manifest.schema_version == '1.2' && manifest.module == 'qc_doublets' && manifest.analysis_id == 'magic_scrnaseq' && manifest.status == 'ok' && manifest.status_reason == null },
                 { assert manifest.params.seed == 42 && manifest.params.max_sample_panels == 12 && manifest.params.max_plot_cells == 200000 },
                 { assert QcBundle.tree(bundle) == ([ 'data/magic_scrnaseq.checkpoint.h5ad', 'manifest.json' ] +

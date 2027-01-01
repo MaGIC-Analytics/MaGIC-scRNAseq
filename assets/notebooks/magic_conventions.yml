@@ -40,6 +40,23 @@ run_values:
   qc_doublets_seed:
     module: "qc_doublets"
     field: "params.seed"
+    label: "QC random seed"
+  assay_type:
+    module: "qc_doublets"
+    field: "params.assay_type"
+    label: "Assay type"
+  qc_nmads:
+    module: "qc_doublets"
+    field: "params.qc_nmads"
+    label: "Adaptive threshold width (MADs)"
+  doublet_action:
+    module: "qc_doublets"
+    field: "params.doublet_action"
+    label: "Doublet handling"
+  min_cells_per_sample:
+    module: "qc_doublets"
+    field: "params.min_cells_per_sample"
+    label: "Minimum kept cells per sample"
   integration_seed:
     module: "integration"
     field: "params.seed"
@@ -116,9 +133,12 @@ colours:
     empty: "#b7791f"
     skipped: "#6c757d"
     not_in_annotation: "#dc3545"
+  reference_mark: "#808080" # placeholder
 figures:
   dpi: 110
   static_dpi: 150 # placeholder
+  min_height: 3 # placeholder
+  min_interactive_height: 320 # placeholder
   font_family: "Yantramanav, system-ui, sans-serif"
   pca:
     width: 7
@@ -166,9 +186,10 @@ tables:
   signif_digits: 4
   enrichment_rows: 200
   gene_list_items: 10
-  marker_rows: 200 # placeholder
+  marker_rows: 500
   interaction_rows: 500 # placeholder
   clonotype_rows: 500 # placeholder
+  list_items: 10 # placeholder
 interactive:
   volcano_background_points: 2000
   pca_outlines: true
@@ -179,10 +200,10 @@ navigation:
   dropdown_above: 6
 pages:
   - stage: "00_summary"
-    title: "Summary" # placeholder
+    title: "Overview"
     modules: []
   - stage: "10_qc_doublets"
-    title: "QC and doublets" # placeholder
+    title: "QC"
     modules:
       - "qc_doublets"
   - stage: "20_integration"
@@ -246,9 +267,15 @@ menus:
       - "70_communication"
       - "80_trajectory_velocity"
       - "85_cnv"
+captions:
+  tables:
+    attrition: "One row per sample showing cells remaining after sequentially applying each gate: cells emptied by ambient removal, low/high UMI counts, low/high detected genes, high mitochondrial, ribosomal, and hemoglobin (Hb) fractions, and consensus doublets."
+    thresholds: "Per sample and gate: fixed threshold, sample-specific MAD bound, effective threshold applied, and source. Percentages are relative to called cells in that sample; cells failing multiple gates count in each. Blank bounds indicate no limit on that side."
+  figures:
+    metric_quantiles: "Box: middle half of the cells with the median; whiskers: 5th to 95th percentile. Computed across all called and kept cells without subsampling."
 text:
   module_label:
-    qc_doublets: "QC and doublets" # placeholder
+    qc_doublets: "Quality control"
     integration: "Integration" # placeholder
     annotation: "Cell-type annotation" # placeholder
     composition: "Composition" # placeholder
@@ -268,7 +295,7 @@ text:
     failed: "Failed"
   status_reason:
     no_reference_data: "no reference data (gene sets or interaction table) for this species"
-    no_contrasts: "there was no comparison to analyse"
+    no_contrasts: "there was no comparison to analyze"
     no_contrasts_testable: "no comparison could be tested"
     too_few_samples: "too few samples for this method"
     too_few_genes: "too few genes passed the filters"
@@ -308,7 +335,7 @@ text:
       title: "Design could not be fitted"
       paragraphs:
         - "After samples were removed, the experimental design could no longer be fitted."
-        - "Size factors, normalized counts and the variance-stabilised data were computed without the design (~ 1), so the exploratory figures do not account for it."
+        - "Size factors, normalized counts and the variance-stabilized data were computed without the design (~ 1), so the exploratory figures do not account for it."
     contrast_skipped_low_replicates:
       title: "Contrasts not tested: too few replicates"
       paragraphs:
@@ -325,8 +352,7 @@ text:
       title: "Size factors computed with the poscounts method"
       paragraphs:
         - "Every gene had a zero count in at least one sample, so the DESeq2 median-of-ratios size factors could not be computed; the poscounts method (geometric means over the positive counts of each gene) was used instead."
-        - "This is expected for sparse counts such as pseudobulk from single-cell or spatial data."
-        - "On bulk RNA-seq it usually means that a sample has very few reads; check the read counts of the samples."
+        - "This is expected for sparse counts such as pseudobulk aggregated from single-cell or single-nucleus data."
     dispersion_fit_fallback:
       title: "Dispersion trend could not be fitted"
       paragraphs:
@@ -334,11 +360,415 @@ text:
         - "P-values are unreliable, typically anti-conservative (too many genes look significant)."
         - "This should not occur on a real transcriptome."
     vst_log2_fallback:
-      title: "Expression values are not variance-stabilised"
+      title: "Expression values are not variance-stabilized"
       paragraphs:
-        - "No variance-stabilising transformation could be computed, so log2(normalized count + 1) was used."
-        - "This matrix is not variance-stabilised, so PCA and heatmaps over-weight low-count genes."
-        - "This should not occur on a real transcriptome."
+        - "No variance-stabilizing transformation could be computed, so log2(normalized count + 1) was used."
+        - "This matrix is not variance-stabilized, so PCA and heatmaps over-weight low-count genes."
+  module_note:
+    qc_doublets:
+      too_few_cells: "Ran; no sample kept enough cells" # placeholder
+  no_sample_left:
+    title: "No samples passed QC"
+    paragraphs:
+      - "All {n} sample(s) retained fewer than the minimum required cells after quality control, so downstream modules were skipped. The tables and figures below summarize the called cells and where losses occurred."
+  step_reason:
+    too_few_cells: "too few cells left" # placeholder
+    doublet_consensus: "consensus doublets" # placeholder
+    disabled: "switched off for this run" # placeholder
+    insufficient_empty_droplets: "too few empty droplets to learn the ambient profile from" # placeholder
+    cellbender_failed: "CellBender did not converge" # placeholder
+    soupx_estimate_failed: "SoupX could not estimate the ambient share" # placeholder
+    decontx_estimate_failed: "decontX could not estimate the ambient share" # placeholder
+    no_called_cells: "no cell was called" # placeholder
+    too_few_called_cells: "too few called cells" # placeholder
+    scdblfinder_failed: "scDblFinder gave no estimate" # placeholder
+    doubletdetection_failed: "DoubletDetection gave no estimate" # placeholder
+    scrublet_failed: "Scrublet gave no estimate" # placeholder
+    solo_failed: "SOLO gave no estimate" # placeholder
+    fewer_than_two_doublet_callers: "fewer than two callers gave calls" # placeholder
+    doublets_not_called: "doublet calling did not run" # placeholder
+    scdblfinder: "scDblFinder" # placeholder
+    doubletdetection: "DoubletDetection" # placeholder
+    scrublet: "Scrublet" # placeholder
+    solo: "SOLO" # placeholder
+    n_counts: "counts per cell" # placeholder
+    n_genes: "genes per cell" # placeholder
+    pct_counts_mito: "mitochondrial share" # placeholder
+  qc_warnings:
+    sample_dropped:
+      type: "warning"
+      name_detail: false
+      codes:
+        - "sample_dropped"
+      title: "Samples dropped"
+      paragraphs:
+        - "{n} sample(s) retained fewer than the minimum of {min_cells} cells and were excluded from downstream analysis: {ids}."
+        - "They remain on the QC page for inspection and are listed in pipeline_info/failed_samples.tsv."
+    no_called_cells:
+      type: "warning"
+      codes:
+        - "no_called_cells"
+      title: "Captures without called cells"
+      paragraphs:
+        - "No cells were called in: {ids}."
+    ambient_failed:
+      type: "warning"
+      name_code: true
+      codes:
+        - "insufficient_empty_droplets"
+        - "cellbender_failed"
+        - "soupx_estimate_failed"
+        - "decontx_estimate_failed"
+      title: "Ambient RNA not removed"
+      paragraphs:
+        - "Ambient RNA estimation did not produce a result; unadjusted counts were used for: {ids}."
+    few_callers:
+      type: "warning"
+      codes:
+        - "fewer_than_two_doublet_callers"
+        - "doublets_not_called"
+      title: "No doublet consensus"
+      paragraphs:
+        - "Consensus calling requires results from at least two methods; no cells were flagged as doublets in: {ids}."
+    caller_failed:
+      type: "warning"
+      name_code: true
+      codes:
+        - "scdblfinder_failed"
+        - "doubletdetection_failed"
+        - "scrublet_failed"
+        - "solo_failed"
+      title: "A doublet method produced no calls"
+      paragraphs:
+        - "Where at least two methods succeeded, consensus calls were computed from the remaining methods for: {ids}."
+    too_few_called_cells:
+      type: "warning"
+      codes:
+        - "too_few_called_cells"
+      title: "Too few cells for a step"
+      paragraphs:
+        - "The method in parentheses (or ambient RNA removal when none is named) requires more called cells and was skipped for: {ids}."
+    most_cells_called:
+      type: "warning"
+      codes:
+        - "most_cells_called"
+      title: "Method flagged over half of cells as doublets"
+      paragraphs:
+        - "More than half of scored cells were flagged as doublets by the method in parentheses, indicating a threshold failure rather than true multiplets: {ids}."
+    ambient_not_run:
+      type: "note"
+      codes:
+        - "ambient_not_run"
+        - "ambient_not_recorded"
+      title: "No ambient RNA removal"
+      paragraphs:
+        - "Ambient RNA removal was not run or not recorded for: {ids}."
+    called_cells_emptied:
+      type: "note"
+      codes:
+        - "called_cells_emptied"
+      title: "Called cells emptied by ambient removal"
+      paragraphs:
+        - "CellBender reduced some called cells to zero counts; these fail the first QC gate in: {ids}."
+    third_caller:
+      type: "note"
+      codes:
+        - "solo_cpu_fallback_scrublet"
+        - "solo_low_cells_fallback_scrublet"
+      title: "Scrublet used in place of SOLO"
+      paragraphs:
+        - "SOLO requires a GPU and at least {solo_min_cells} called cells; Scrublet was used as the third caller for: {ids}."
+    cells_not_scored:
+      type: "note"
+      codes:
+        - "cells_not_scored"
+      title: "Some cells were not scored for doublets"
+      paragraphs:
+        - "A subset of called cells could not be scored by the method in parentheses and were excluded from its doublet-rate denominator for: {ids}."
+    mad_is_zero:
+      type: "note"
+      codes:
+        - "mad_is_zero"
+      title: "Gates using fixed threshold only (MAD = 0)"
+      paragraphs:
+        - "More than half of called cells share the same value for a metric, so only the fixed threshold applies: {ids}."
+    embedding_not_computed:
+      type: "note"
+      codes:
+        - "embedding_not_computed"
+      title: "Samples without a preliminary embedding"
+      paragraphs:
+        - "Too few cells or genes to compute a preliminary embedding: {ids}."
+  source_label:
+    cellranger: "Cell Ranger" # placeholder
+    starsolo: "STARsolo" # placeholder
+    10x_h5: "10x matrix file (.h5)" # placeholder
+    10x_mtx: "10x matrix folder" # placeholder
+    h5ad: "AnnData file (.h5ad)" # placeholder
+    counts_tsv: "count table" # placeholder
+    parse_dge: "Parse matrix folder" # placeholder
+  entry_label:
+    reads: "sequencing reads (FASTQ)" # placeholder
+    matrices: "count matrices quantified elsewhere" # placeholder
+  method_label:
+    cellbender: "CellBender" # placeholder
+    soupx: "SoupX" # placeholder
+    decontx: "decontX" # placeholder
+    none: "none" # placeholder
+  value_label:
+    scrna: "single-cell RNA-seq" # placeholder
+    snrna: "single-nucleus RNA-seq" # placeholder
+    human: "human" # placeholder
+    mouse: "mouse" # placeholder
+    other: "other" # placeholder
+    filter: "removed" # placeholder
+    flag: "marked, not removed" # placeholder
+  gate_label:
+    ambient_emptied: "no count after ambient removal" # placeholder
+    low_counts: "too few counts" # placeholder
+    high_counts: "too many counts" # placeholder
+    low_genes: "too few genes" # placeholder
+    high_genes: "too many genes" # placeholder
+    high_mito: "mitochondrial share" # placeholder
+    high_ribo: "ribosomal share" # placeholder
+    high_hb: "hemoglobin share" # placeholder
+  chemistry_label:
+    10x_3p: "10x Genomics 3' gene expression" # placeholder
+    10x_3p_v2: "10x Genomics 3' v2 gene expression" # placeholder
+    10x_3p_v3: "10x Genomics 3' v3 gene expression" # placeholder
+    10x_3p_v4: "10x Genomics 3' v4 gene expression" # placeholder
+    10x_5p: "10x Genomics 5' gene expression" # placeholder
+    10x_5p_v2: "10x Genomics 5' v2 gene expression" # placeholder
+    10x_5p_v3: "10x Genomics 5' v3 gene expression" # placeholder
+    10x_flex: "10x Genomics Flex" # placeholder
+    parse_v1: "Parse Biosciences, v1" # placeholder
+    parse_v2: "Parse Biosciences, v2" # placeholder
+    parse_v3: "Parse Biosciences, v3" # placeholder
+    parse_v4: "Parse Biosciences, v4" # placeholder
+    not_recorded: "chemistry not recorded" # placeholder
+  limit_from:
+    preset: "preset" # placeholder
+    option: "parameter" # placeholder
+    mad: "sample (MAD)" # placeholder
+  list_more: "{ids} and {n} more" # placeholder
+  page_text:
+    summary:
+      intro:
+        - "Quality control filters out low-quality or damaged barcodes with outlier UMI counts, detected gene counts, or mitochondrial and contaminant RNA fractions, corrects ambient RNA where enabled, and identifies likely multiplets."
+        - "This page summarizes outcomes across the full cohort; the QC page details each filtering step sample by sample."
+      samples:
+        - "Called cells, cells retained after quality control, and median metrics of kept cells per sample. Percentages are relative to called cells in that sample. Doublets report all consensus doublets, including any that also failed a quality gate."
+      modules:
+        - "Analysis modules in this run. A green check indicates the module completed with results, an amber mark that it ran without producing results, and a dash that it was skipped; expand a module to view its result folder, file count, settings, and warnings."
+      settings:
+        - "Run parameters are read from each module's manifest, and the pipeline version from the page parameters. Presentation settings live in magic_conventions.yml alongside the report notebooks and take effect when each page is re-rendered."
+      methods_draft:
+        - "Single-cell/nucleus transcriptomic data were processed with MaGIC-scRNAseq ({pipeline_version}) for {assay_type} ({organism}). {quantification_clause} {ambient_clause} Cell-level quality control was performed per sample using adaptive median absolute deviation thresholds ({nmads} MAD) on total UMI counts, detected genes, and the mitochondrial fraction, bounded by fixed limits (assay presets or run parameters), with fixed limits on the ribosomal and hemoglobin fractions where set. Putative multiplets were scored independently per capture using {doublet_callers}, defining consensus doublets as barcodes called by at least two methods; consensus doublets were {doublet_action_clause}. Samples retaining fewer than {min_cells_per_sample} cells after filtering were excluded from downstream analyses ({samples_kept} of {samples_total} samples and {cells_kept} kept cells retained)."
+    qc_doublets:
+      intro:
+        - "This page tracks how {cells_called} called cells across {samples} sample(s) yielded {cells_kept} kept cells. A cell is retained when it passes every quality gate{doublet_clause}. All metrics and embeddings on this page are computed independently per sample prior to cross-sample integration."
+      attrition:
+        - "Each called cell is retained, fails at least one quality gate, or is called a consensus doublet (≥2 methods). Doublets that also fail a quality gate are counted under failed gates. In the sequential table below, gates are applied in order and each filtered cell is removed at the first gate it fails."
+      thresholds:
+        - "Each gate combines a fixed threshold (from the {assay} preset or a run parameter) with—for UMI counts, detected genes, and mitochondrial percentage—a sample-adaptive bound set at {nmads} median absolute deviations (MAD) from the sample median across called cells. The stricter bound is applied."
+      metrics:
+        - "UMI counts and detected genes reflect captured library complexity. Elevated mitochondrial fraction typically indicates damaged or leaky cells; high intronic and MALAT1 fractions are characteristic of nuclear RNA (expected in snRNA-seq); ribosomal share reflects cytoplasmic translation transcripts; hemoglobin indicates erythrocyte RNA contamination; and exogenous counts reflect spike-ins or transgenes."
+      ambient:
+        - "Droplets capture cell-free ambient RNA released from lysed cells in suspension. When enabled, ambient correction estimates and subtracts that background profile per capture. Quality gates and doublet callers operate on pre-removal counts, except that called cells reduced to zero counts by ambient removal fail the first gate."
+      doublets:
+        - "A doublet (multiplet) occurs when two or more cells are co-encapsulated in one droplet. Up to three methods score each capture independently, and barcodes called by at least two methods are marked as consensus doublets. The expected multiplet rate (~0.8% per 1,000 called cells for standard 10x Chromium droplet loading) is shown for reference only; calls are not adjusted to match it."
+      embedding:
+        - "Preliminary UMAP embeddings and Leiden clusters computed independently per sample across all called cells before filtering. Clusters removed almost entirely may represent low-quality debris/damaged cells or a specialized cell type sensitive to default thresholds. Cluster IDs do not correspond across samples."
+      captures:
+        - "Native alignment and cell-calling metrics reported per capture alongside the input counts entering quality control."
+      limits:
+        - "Figures with a panel per sample show the first {drawn} of {n} samples by name. Without a panel: {ids}. Every table and every other figure holds all samples." # placeholder
+      subsample:
+        - "Figures that draw single cells show {drawn} of {n} cells, a fixed random sample in proportion to the size of each sample. Every number on this page counts all cells." # placeholder
+      doublet_clause: " and is not a consensus doublet" # placeholder
+      flag_clause: "; consensus doublets are marked but stay" # placeholder
+  page_labels:
+    summary:
+      samples: "Samples" # placeholder
+      cells_called: "Cells called" # placeholder
+      cells_kept: "Cells kept" # placeholder
+      doublets: "Consensus doublets" # placeholder
+      genes: "Median genes per kept cell" # placeholder
+      samples_note: "{kept} of {n} pass QC"
+      share_note: "{share}% of called" # placeholder
+      kept_note: "{share}% of called; retained samples only" # placeholder
+      doublets_note: "{share}% of called; including those that fail QC" # placeholder
+      across_note: "across samples, {low} to {high}" # placeholder
+      subtitle: "Analysis: {analysis_id} · {species} · {assay} · {source} · Pipeline {pipeline_version}"
+      cohort: "Cohort and input" # placeholder
+      entry: "Started from" # placeholder
+      source: "Counts from" # placeholder
+      species: "Species" # placeholder
+      chemistry: "Chemistry" # placeholder
+      ambient: "Ambient RNA removal" # placeholder
+      ambient_none: "not removed ({ids})" # placeholder
+      ambient_some: "not removed in {n} of {total} captures ({ids})" # placeholder
+      pipeline_version: "Pipeline version" # placeholder
+      page_parameters: "parameters of this page" # placeholder
+      sample_columns:
+        sample: "Sample" # placeholder
+        status: "Status" # placeholder
+        cells_called: "Cells called" # placeholder
+        cells_kept: "Cells kept" # placeholder
+        kept_pct: "Kept (%)" # placeholder
+        consensus_doublets: "Doublets" # placeholder
+        median_n_counts_kept: "Median counts" # placeholder
+        median_n_genes_kept: "Median genes" # placeholder
+        median_pct_counts_mito_kept: "Median mito. (%)" # placeholder
+      sample_ok: "kept" # placeholder
+      sample_dropped: "dropped" # placeholder
+      modules: "Analysis modules" # placeholder
+      module_columns:
+        - "Module" # placeholder
+        - "Status" # placeholder
+        - "Note" # placeholder
+        - "Page" # placeholder
+      n_warnings: " ({n} warnings)" # placeholder
+      result_folder: "Result folder: {folder}, {n} files." # placeholder
+      warnings: "Warnings:" # placeholder
+      no_warnings: "No warnings." # placeholder
+      absent: "Not run in this analysis: {ids}."
+      run_values: "Values fixed by this run" # placeholder
+      run_value_columns:
+        - "Value" # placeholder
+        - "In this run" # placeholder
+        - "Read from" # placeholder
+      presentation: "Presentation settings" # placeholder
+      presentation_rows:
+        max_points: "Cells drawn in figures of single cells" # placeholder
+        max_samples: "Samples with a panel of their own" # placeholder
+        max_rows: "Rows embedded per table" # placeholder
+        marker_rows: "Rows embedded of the marker table" # placeholder
+        dropdown_above: "Navigation becomes a dropdown above" # placeholder
+        static_dpi: "Static figure resolution (dpi)" # placeholder
+      multiqc: "Read quality, the contaminant screen and software versions are in multiqc/multiqc_report.html of the output folder." # placeholder
+    qc_doublets:
+      samples: "Samples" # placeholder
+      cells_called: "Cells called" # placeholder
+      cells_failed: "Failed a gate" # placeholder
+      cells_doublet: "Doublets removed" # placeholder
+      cells_doublet_flagged: "Doublets marked" # placeholder
+      cells_kept: "Cells kept" # placeholder
+      share_note: "{share}% of called" # placeholder
+      kept_dropped_note: "{share}% of called; {n} of them in dropped samples" # placeholder
+      doublet_note: "{share}% of called; excluding those that fail a gate" # placeholder
+      doublet_flagged_note: "{share}% of called; counted among the cells kept" # placeholder
+      samples_note: "{dropped} dropped" # placeholder
+      static: "Static version" # placeholder
+      nothing: "No cell was called, so there is nothing to draw." # placeholder
+      steps: "Cells left after each step" # placeholder
+      step_columns:
+        called_cells: "Called"
+        ambient_emptied: "Emptied"
+        low_counts: "Low counts"
+        high_counts: "High counts"
+        low_genes: "Low genes"
+        high_genes: "High genes"
+        high_mito: "Mito."
+        high_ribo: "Ribo."
+        high_hb: "Hb"
+        doublet_consensus: "Doublet"
+      sample: "Sample" # placeholder
+      dropped: "Dropped samples" # placeholder
+      dropped_columns:
+        sample: "Sample" # placeholder
+        reason: "Reason" # placeholder
+        cells_called: "Cells called" # placeholder
+        cells_kept: "Cells kept" # placeholder
+        min_cells_per_sample: "Minimum" # placeholder
+        largest_loss: "Largest loss at" # placeholder
+        largest_loss_cells: "Cells lost there" # placeholder
+      limits: "Thresholds applied"
+      limit_columns:
+        sample: "Sample"
+        gate: "Gate"
+        applied: "Threshold applied"
+        applied_from: "Set by"
+        hard: "Fixed threshold"
+        mad_bound: "MAD limit ({nmads} MAD)"
+        cells_failing: "Cells failing"
+        failing_pct: "Failing (%)"
+      violins: "Samples {first} to {last}" # placeholder
+      violins_nav: "Samples" # placeholder
+      quantiles: "Metrics per sample, called and kept cells" # placeholder
+      quantiles_nav: "Metric" # placeholder
+      metric_label:
+        n_counts: "UMI counts"
+        n_genes: "Detected genes"
+        pct_counts_mito: "Mitochondrial (%)"
+        pct_counts_ribo: "Ribosomal (%)"
+        pct_counts_hb: "Hemoglobin (%)"
+        pct_counts_malat1: "MALAT1 (%)"
+        pct_counts_intronic: "Intronic (%)"
+        pct_counts_exogenous: "Exogenous (%)"
+      ambient_columns:
+        capture_id: "Capture" # placeholder
+        method: "Method" # placeholder
+        reason: "Why not removed" # placeholder
+        counts_before: "Counts before" # placeholder
+        counts_after: "Counts after" # placeholder
+        removed_pct: "Removed (%)" # placeholder
+      doublet_columns:
+        capture_id: "Capture" # placeholder
+        caller: "Method" # placeholder
+        cells: "Cells" # placeholder
+        doublets: "Doublets" # placeholder
+        rate_pct: "Doublets (%)" # placeholder
+        expected_pct: "Expected (%)" # placeholder
+        cells_not_scored: "Not scored" # placeholder
+        reason: "Why no calls" # placeholder
+      embedding_nav: "View" # placeholder
+      embedding_tabs:
+        state: "QC outcome"
+        clusters: "Clusters"
+        composition: "Cells per cluster"
+        markers: "Marker genes"
+      marker_columns:
+        sample: "Sample"
+        cluster: "Cluster"
+        gene: "Gene"
+        score: "Wilcoxon score"
+        log2_fold_change: "Log2 fold change"
+        pval_adj: "Adjusted p"
+        pct_in: "Expr. in cluster (%)"
+        pct_out: "Expr. in others (%)"
+      capture_columns:
+        captures:
+          capture_id: "Capture"
+          source: "Counts from"
+          chemistry_declared: "Chemistry given"
+          chemistry_detected: "Chemistry used"
+          cells: "Cells"
+          barcodes: "Barcodes"
+          total_counts: "Counts in cells"
+          median_counts_per_cell: "Median counts"
+          median_genes_per_cell: "Median genes"
+        capture_metrics:
+          capture_id: "Capture"
+          block: "Category"
+          figure: "Metric"
+          value: "Value"
+  methods_clause:
+    reads: "The reads of {captures} ({chemistry}) were aligned and quantified with {source}, which also called the cells." # placeholder
+    matrices: "Count matrices of {captures} ({chemistry}), quantified elsewhere and delivered as {source}, were used with the cell calls they came with." # placeholder
+    captures_one: "1 capture" # placeholder
+    captures_many: "{n} captures" # placeholder
+    in_some: " in {n} of {total} captures" # placeholder
+    ambient_removed: "Ambient RNA was estimated and removed per capture with {parts}." # placeholder
+    ambient_rest: "It was not removed in {n} of {total} captures ({reason})." # placeholder
+    ambient_none: "Ambient RNA was not removed ({reason})." # placeholder
+    ambient_not_recorded: "no ambient step recorded" # placeholder
+    no_callers: "no method in the end, because fewer than two gave calls" # placeholder
+    filter: "removed" # placeholder
+    flag: "marked, but not removed" # placeholder
+    not_called: "therefore not called" # placeholder
+    some_not_called: "{action} (in {n} of {total} captures fewer than two methods gave calls, so none was called there)" # placeholder
+    list_and: "{first} and {last}" # placeholder
   clause:
     lfc: " and an absolute log2 fold change of at least {lfc}"
     quant_txi: " Here the reads were assigned to transcripts and summed per gene (tximport), which also corrects for differences in transcript length between samples."
@@ -366,7 +796,14 @@ text:
   gene_list_cut: "{genes}, ... ({n} genes)"
   pdf_version: "PDF version: {file} in the bundle."
   files_not_embedded: "Files not embedded"
-  files_intro: "Every file this module listed in its manifest, with its path inside the result folder {folder}. Figures on this page are drawn from these files; the PNG and PDF figures of the folder are the module's own renderings of the same data."
-  files_intro_several: "Every file these modules listed in their manifests, with its path inside its result folder ({folder}). Figures on this page are drawn from these files; the PNG and PDF figures of the folders are the modules' own renderings of the same data."
+  files_columns:
+    folder: "Folder"
+    path: "Path"
+    title: "Title"
+    kind: "Kind"
+    contrast: "Contrast"
+    format: "Format"
+  files_intro: "Every file this module listed in its manifest, with its path inside the result folder {folder}. Tables and figures in this report are drawn from these files; the PNG and PDF figures of the folder are the module's own renderings of the same data."
+  files_intro_several: "Every file these modules listed in their manifests, with its path inside its result folder ({folder}). Tables and figures in this report are drawn from these files; the PNG and PDF figures of the folders are the modules' own renderings of the same data."
   files_none: "The manifest of {folder} lists no file."
   extend_none: "This module gave no result on this run, so the example has nothing to draw."

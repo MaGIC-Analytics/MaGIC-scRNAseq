@@ -65,7 +65,11 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
 - Cell QC per sample (`MAGIC_SC_QC`) and the `qc_doublets` bundle of the analysis in `secondary/`. A sample
   with too few cells left is dropped, listed in `pipeline_info/failed_samples.tsv` and in MultiQC,
   and the run goes on.
-- The test profile runs from reads to the QC bundle on the CPU.
+- The report in `secondary/report/`: an overview and a QC page, each a notebook rendered in the image of its
+  analysis step, with the notebooks, their frozen results and the script that rebuilds the report in
+  `secondary/notebooks/`. `--skip_report` leaves both folders out.
+- `assets/magic_kernels.json`, the images of the notebooks' kernels, copied to `pipeline_info/` in every run.
+- The test profile runs from reads to the report on the CPU.
 
 ### `Changed`
 
@@ -79,7 +83,7 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
 
 - MaGIC-Modules `cellranger/buildref` and `cellranger/count` (Cell Ranger 11.0.0), `sc/ingest`, `sc/cellbender`
   (CellBender 0.4.0), `sc/soupx`, `sc/decontx`, `sc/scdblfinder`, `sc/doubletspy`, `sc/doubletvote`,
-  `sc/samples`, `sc/qc` and `sc/qcbundle`.
+  `sc/samples`, `sc/qc`, `sc/qcbundle`, `quarto/stage` and `quarto/assemble` (Quarto 1.11.9).
 - nf-core modules `star/genomegenerate` (STAR 2.7.11b) and `untar`.
 - nf-core modules `star/starsolo` (STAR 2.7.11b) and `gunzip`.
 - nf-core modules `fastqc` (FastQC 0.13.0), `kraken2/kraken2` (Kraken2 2.17.2), `bracken/bracken` (Bracken 3.1),

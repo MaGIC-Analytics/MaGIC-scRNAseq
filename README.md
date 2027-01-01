@@ -13,7 +13,7 @@ from matrices quantified elsewhere, to annotated, integrated cells and reports.
 > Ranger 11, or STARsolo with `--aligner starsolo`) or from delivered matrices to samples with a
 > QC decision for every cell: reference preparation, read QC (FastQC), contaminant screen
 > (Kraken2, Bracken, Krona), counting, ambient-RNA removal, doublet calling and cell QC, with
-> the `qc_doublets` bundle and the MultiQC report. Integration, annotation and the steps after them do
+> the `qc_doublets` bundle, a report of two pages and the MultiQC report. Integration, annotation and the steps after them do
 > not exist yet. Flex, Parse, surface-protein, hashtag and V(D)J libraries, pools and a sample on
 > several captures are not supported in this version: a run that has one stops at start-up. The
 > parameters, the input tables and their rules are complete and documented below and in
@@ -103,7 +103,8 @@ configuration and loaded with `-c`; an explicit parameter (`--fasta`, `--gtf`,
 ## Outputs
 
 `secondary/<analysis_id>.qc_doublets/` (tables, figures, a notebook checkpoint and a manifest of the
-cell QC and the doublet calls), `primary/web_summaries/` (Cell Ranger runs), `krona/`, `multiqc/`
+cell QC and the doublet calls), `secondary/report/index.html` (the report; its notebooks are in
+`secondary/notebooks/`; neither with `--skip_report`), `primary/web_summaries/` (Cell Ranger runs), `krona/`, `multiqc/`
 and `pipeline_info/` (see [docs/output.md](docs/output.md)).
 
 ## Tests

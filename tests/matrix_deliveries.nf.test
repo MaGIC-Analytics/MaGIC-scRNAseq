@@ -17,6 +17,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir               = "$outputDir"
+                skip_report          = true
                 input                = null
                 input_matrices       = FixtureTables.write('synthetic_deliveries.csv', [
                     header,
@@ -84,6 +85,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir         = "$outputDir"
+                skip_report    = true
                 input          = null
                 input_matrices = FixtureTables.write('empty_and_normal.csv', [
                     header,
@@ -124,6 +126,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir         = "$outputDir"
+                skip_report    = true
                 input          = null
                 input_matrices = FixtureTables.write('expected.csv', [ header, FixtureTables.matrixRow('PRJ043_S01'), FixtureTables.matrixRow('PRJ043_S02') ], outputDir)
             }
@@ -153,6 +156,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir               = "$outputDir"
+                skip_report          = true
                 input                = FixtureTables.copy('input/starsolo_10x_3p_v3.csv', outputDir, 'pbmc_tiny')
                 skip_kraken          = true
                 save_align_intermeds = true

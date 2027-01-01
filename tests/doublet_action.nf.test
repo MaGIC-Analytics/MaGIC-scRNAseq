@@ -13,6 +13,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir         = "$outputDir"
+                skip_report    = true
                 input          = null
                 input_matrices = FixtureTables.write('synthetic.csv', [
                     'sample,format,filtered_matrix,chemistry',

@@ -837,6 +837,11 @@
                     "description": "Publish the read QC files (fastqc/, kraken2/, bracken/).",
                     "fa_icon": "fas fa-save"
                 },
+                "skip_report": {
+                    "type": "boolean",
+                    "description": "Render no report: neither secondary/report/ nor secondary/notebooks/ is made. The result bundles and MultiQC stay.",
+                    "fa_icon": "fas fa-fast-forward"
+                },
                 "multiqc_title": {
                     "type": "string",
                     "description": "MultiQC report title. Printed as page header.",

@@ -1,0 +1,208 @@
+---
+title: Overview
+jupyter:
+  jupytext:
+    text_representation:
+      extension: .qmd
+      format_name: quarto
+  kernelspec:
+    display_name: MaGIC Python scRNA-seq (magic-py-sc-core)
+    language: python
+    name: magic-py-sc-core
+---
+
+
+```{python}
+#| label: setup
+#| echo: false
+import magic_notebook as mn
+
+nb = mn.magic_open("00_summary.params.yml")
+conv = nb.conv
+TEXT = conv["text"]["page_text"]["summary"]
+LABEL = conv["text"]["page_labels"]["summary"]
+WORDS = conv["text"]["value_label"]
+# The bundles of the run in the order of the conventions file, then any other
+keys = [k for k in conv["modules"]["order"] if k in nb.bundles]
+keys += sorted(set(nb.bundles) - set(keys))
+absent = [k for k in conv["modules"]["order"] if k not in keys]
+qc = mn.magic_bundle(nb, "qc_doublets")
+samples, captures, ambient = (mn.magic_artifact_data(qc, k) for k in ("samples", "captures", "ambient"))
+values = dict(mn.magic_text_values(nb), min_cells=mn.magic_run_value(nb, "min_cells_per_sample"))
+
+
+def words(items, labels=WORDS):
+    """The distinct values of a column in words, in the order of first appearance."""
+    return ", ".join(dict.fromkeys(str(labels.get(v, v)) for v in items if isinstance(v, str)))
+
+
+def tr(*cells, name="td", **attrs):
+    return mn.tag("tr", attrs, *[mn.tag(name, None, c) for c in cells])
+
+
+def simple_table(rows, head=None, **attrs):
+    return mn.tag("table", {"class": "table table-sm", **attrs}, mn.tag("thead", None, tr(*head, name="th")) if head else None, mn.tag("tbody", None, *rows))
+```
+
+```{python}
+#| label: subtitle
+#| echo: false
+source = words(captures["source"], conv["text"]["source_label"]) if captures is not None else None
+species = words(captures["species"]) if captures is not None else None
+mn.tag("p", {"class": "magic-caption", "data-magic-text": "subtitle", "data-magic-analysis-id": nb.analysis_id}, mn.magic_fill(LABEL["subtitle"], {
+    "analysis_id": nb.analysis_id, "species": species, "assay": words([mn.magic_run_value(nb, "assay_type")]) or None, "source": source,
+    "pipeline_version": nb.params.get("pipeline_version")}))
+```
+
+```{python}
+#| label: introduction
+#| echo: false
+none_left = mn.magic_none_left(nb)
+numbers = []
+if samples is not None:
+    retained = samples[samples["status"] == "ok"]
+    called, doublets, kept = int(samples["cells_called"].sum()), int(samples["consensus_doublets"].sum()), int(retained["cells_kept"].sum())
+    genes = retained["median_n_genes_kept"].astype(float)
+
+    def note(name, part):
+        return mn.magic_fill(LABEL[name], {"share": f"{100 * part / called:.1f}" if called else "0"})[0]
+
+    numbers = [
+        ("samples", LABEL["samples"], f"{len(samples):,}", mn.magic_fill(LABEL["samples_note"], {"kept": len(retained), "n": len(samples)})[0]),
+        ("cells_called", LABEL["cells_called"], f"{called:,}", None),
+        ("cells_kept", LABEL["cells_kept"], f"{kept:,}", note("share_note" if len(retained) == len(samples) else "kept_note", kept)),
+        ("doublets", LABEL["doublets"], f"{doublets:,}", note("doublets_note", doublets)),
+    ]
+    if len(retained):
+        spread = mn.magic_fill(LABEL["across_note"], {"low": f"{genes.min():,.0f}", "high": f"{genes.max():,.0f}"})[0]
+        numbers.append(("genes", LABEL["genes"], f"{genes.median():,.0f}", spread if len(retained) > 1 else None))
+mn.TagList(
+    mn.magic_text(TEXT, "intro", values),
+    none_left,
+    mn.magic_warning_boxes(nb, "qc_doublets", conv["text"]["qc_warnings"], values, types=("warning",), leave_out=("sample_dropped",) if none_left else ()),
+    *[mn.magic_status_note(nb, k) for k in keys if k != "qc_doublets" or not none_left],
+    mn.magic_numbers(numbers) if numbers else None,
+)
+```
+
+## Cells per sample
+
+```{python}
+#| label: samples
+if samples is not None:
+    shown = samples.assign(
+        status=[LABEL["sample_ok"] if s == "ok" else LABEL["sample_dropped"] for s in samples["status"]],
+        kept_pct=(100 * samples["fraction_kept"].astype(float)).round(1),
+    )
+    display(mn.magic_table(mn.magic_rename_columns(shown, LABEL["sample_columns"]), conv, id="samples", caption=mn.magic_fill(TEXT["samples"], values)[0],
+                           file=mn.magic_artifacts(qc, "samples")[0]["path"], decorate=mn.magic_wrapped_header))
+```
+
+## Analysis modules
+
+```{python}
+#| label: modules
+#| echo: false
+def page_links(key):
+    """The pages of the report that show a module: those whose modules all have a result folder."""
+    pages = [p for p in conv["pages"] if key in p["modules"] and not p.get("group") and all(m in nb.bundles for m in p["modules"])]
+    return mn.TagList(*[mn.TagList(", " if i else None, mn.tag("a", {"href": p["stage"] + ".html", "data-magic-stage": p["stage"]}, p["title"]))
+                        for i, p in enumerate(pages)])
+
+
+def label_of(key):
+    return conv["text"]["module_label"].get(key, key)
+
+
+def module_row(i, key):
+    m = nb.bundles[key].manifest
+    n = len(m.get("warnings") or [])
+    note = mn.magic_module_note(nb, key) + (mn.magic_fill(LABEL["n_warnings"], {"n": n})[0] if n else "")
+    button = mn.tag("button", {"type": "button", "class": "magic-module-toggle", "data-bs-toggle": "collapse", "data-bs-target": f"#magic-module-detail-{i}",
+                               "aria-expanded": "false", "aria-controls": f"magic-module-detail-{i}"}, label_of(key))
+    return tr(button, mn.magic_status_icon(m["status"], conv), note, page_links(key),
+              **{"class": "magic-module-row", "data-magic-module": key, "data-magic-status": m["status"]})
+
+
+def module_detail(i, key):
+    b = nb.bundles[key]
+    found = [w for w in b.manifest.get("warnings") or [] if isinstance(w, str)]
+    params = b.manifest.get("params") or {}
+    return mn.tag("div", {"class": "magic-module collapse magic-module-detail", "id": f"magic-module-detail-{i}", "data-magic-module": key},
+                  mn.tag("p", None, mn.tag("strong", None, label_of(key))),
+                  mn.tag("p", None, mn.magic_fill(LABEL["result_folder"], {"folder": b.folder, "n": len(b.artifacts)})),
+                  mn.tag("table", {"class": "magic-kv"}, mn.tag("tbody", None, *[tr(k, str(v)) for k, v in params.items()])) if params else None,
+                  mn.tag("p", {"class": "mt-2"}, LABEL["warnings"] if found else LABEL["no_warnings"]),
+                  mn.tag("ul", {"class": "magic-warnings"}, *[mn.tag("li", None, w) for w in found]) if found else None)
+
+
+mn.TagList(
+    mn.magic_text(TEXT, "modules", values),
+    mn.tag("table", {"class": "table table-sm magic-modules-table"}, mn.tag("thead", None, tr(*LABEL["module_columns"], name="th")),
+           mn.tag("tbody", None, *[module_row(i, k) for i, k in enumerate(keys)])),
+    mn.tag("div", {"class": "magic-module-details"}, *[module_detail(i, k) for i, k in enumerate(keys)]),
+    mn.tag("p", {"class": "magic-caption", "data-magic-absent": " ".join(absent)}, mn.magic_fill(LABEL["absent"], {"ids": ", ".join(map(label_of, absent))})) if absent else None,
+    mn.tag("p", {"class": "magic-caption"}, LABEL["multiqc"]),
+)
+```
+
+## Settings
+
+```{python}
+#| label: settings
+#| echo: false
+cohort = {}
+if captures is not None:
+    from_reads = captures["source"].isin(["cellranger", "starsolo"])
+    entries = [conv["text"]["entry_label"][e] for e, found in (("reads", from_reads.any()), ("matrices", (~from_reads).any())) if found]
+    skipped = ambient["skipped"].astype(str) != "False"
+    reasons = words([mn.magic_step_reason(r, conv) for r in ambient.loc[skipped, "skip_reason"]])
+    methods = words(ambient.loc[~skipped, "method"], conv["text"]["method_label"])
+    cohort = {
+        "entry": ", ".join(entries), "source": source, "species": species,
+        "chemistry": mn.magic_chemistry_labels(captures, conv),
+        "ambient": "; ".join(filter(None, [methods, mn.magic_fill(LABEL["ambient_some" if methods else "ambient_none"], {
+            "ids": reasons, "n": int(skipped.sum()), "total": len(ambient)})[0] if reasons else None])),
+    }
+run_rows = [tr(LABEL["pipeline_version"], str(nb.params.get("pipeline_version")), mn.TagList(LABEL["page_parameters"] + ": ", mn.tag("code", None, "pipeline_version")))]
+run_rows += [tr(mn.magic_run_label(nb, name), str(WORDS.get(mn.magic_run_value(nb, name), mn.magic_fmt(mn.magic_run_value(nb, name)))),
+                mn.TagList(src["module"] + ": ", mn.tag("code", None, src["field"])))
+             for name, src in conv["run_values"].items() if src["module"] in nb.bundles]
+limits = {"max_points": conv["figures"]["embedding"]["max_points"], "max_samples": conv["figures"]["embedding"]["max_samples"],
+          "max_rows": conv["tables"]["max_rows"], "marker_rows": conv["tables"]["marker_rows"], "dropdown_above": conv["navigation"]["dropdown_above"],
+          "static_dpi": conv["figures"]["static_dpi"]}
+mn.TagList(
+    mn.magic_text(TEXT, "settings", values),
+    mn.tag("p", None, mn.tag("strong", None, LABEL["cohort"])),
+    simple_table([tr(LABEL[k], v) for k, v in cohort.items() if v], **{"data-magic-run": "facts"}),
+    mn.tag("p", None, mn.tag("strong", None, LABEL["run_values"])),
+    simple_table(run_rows, LABEL["run_value_columns"], **{"data-magic-conventions": "run"}),
+    mn.tag("p", None, mn.tag("strong", None, LABEL["presentation"])),
+    simple_table([tr(LABEL["presentation_rows"][k], f"{v:,}") for k, v in limits.items()], **{"data-magic-conventions": "presentation"}),
+)
+```
+
+## Methods draft
+
+```{python}
+#| label: methods
+#| echo: false
+mn.magic_copy_block(mn.magic_methods_draft(nb), "methods") if qc is not None else mn.magic_status_note(nb, "qc_doublets")
+```
+
+## Output files
+
+```{python}
+#| label: files
+#| echo: false
+mn.TagList(mn.magic_files(nb, keys, headings=conv["text"]["files_columns"]), mn.magic_footer(nb))
+```
+
+## Extend this analysis
+
+The cell below is a starting point: edit it or add cells after it. Every object loaded above is available.
+
+```{python}
+#| label: extend-example
+print(conv["text"]["extend_none"]) if samples is None else samples.set_index("sample")[["cells_called", "cells_kept", "fraction_kept"]]
+```

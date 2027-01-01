@@ -6,6 +6,8 @@
 include { CELLRANGER_COUNT                   } from '../modules/magic/cellranger/count/main'
 include { FASTQC                             } from '../modules/nf-core/fastqc/main'
 include { MULTIQC                            } from '../modules/nf-core/multiqc/main'
+include { QUARTO_ASSEMBLE                    } from '../modules/magic/quarto/assemble/main'
+include { QUARTO_STAGE as STAGE_SC_CORE      } from '../modules/magic/quarto/stage/main'
 include { SC_INGEST as MAGIC_INGEST_MATRICES } from '../modules/magic/sc/ingest/main'
 include { SC_QC as MAGIC_SC_QC               } from '../modules/magic/sc/qc/main'
 include { SC_QCBUNDLE                        } from '../modules/magic/sc/qcbundle/main'
@@ -51,14 +53,18 @@ workflow SCRNASEQ {
     multiqc_config
     multiqc_logo
     outdir
-    analysis       // map: id (the analysis ID), species, ambient_method (text), create_bam (boolean: Cell Ranger writes a BAM)
+    analysis       // map: id (the analysis ID), species, ambient_method (text), create_bam (boolean: Cell Ranger writes a BAM), skip_report (boolean: no notebooks and no report)
 
     main:
 
     def ch_versions = channel.empty()
     def ch_multiqc_files = channel.empty()
 
-    log.info "magic/scrnaseq ${workflow.manifest.version}: a run from FASTQ files or matrices ends after the quality control of each sample, its bundle and MultiQC; integration, annotation and the steps after them do not exist in this version yet, so a run from an .h5ad file ends after the start-up checks and MultiQC."
+    // The kernels file of this version (the images the stage notebooks are rendered in and opened
+    // with after the run), unchanged, in every run
+    file("${projectDir}/assets/magic_kernels.json", checkIfExists: true).copyTo("${outdir}/pipeline_info/magic_kernels.json")
+
+    log.info "magic/scrnaseq ${workflow.manifest.version}: a run from FASTQ files or matrices ends after the quality control of each sample, its bundle${analysis.skip_report ? ' and MultiQC, without a report (--skip_report)' : ', the report and MultiQC'}; integration, annotation and the steps after them do not exist in this version yet, so a run from an .h5ad file ends after the start-up checks and MultiQC."
 
     // ======================================================================== ENTRY A: FASTQ
     // Reference preparation, read QC, the contaminant screen and quantification (Cell Ranger or
@@ -281,6 +287,49 @@ workflow SCRNASEQ {
     // ========================================================== SUBSETS
 
     // ====================================================== NOTEBOOKS AND REPORT
+    // Each stage notebook of assets/notebooks/ is rendered in the image of the tier it names
+    // (STAGE_SC_CORE: magic-py-sc-core), from the bundles it reads, with the conventions file, the
+    // helper and the figure code it imports beside it. A page is rendered when every bundle it reads
+    // exists, the summary when any does; a bundle with status empty or skipped exists. Without a
+    // bundle (a run from an .h5ad file) there is no page and no report, and with --skip_report none is
+    // rendered. Nothing here reads a MultiQC output.
+    def ch_report = channel.empty() // [ [ id: analysis ID, menus: [...] ], secondary/report ]
+    if (!analysis.skip_report) {
+        def notebooks_dir = "${projectDir}/assets/notebooks"
+        def shared_files  = [ 'magic_conventions.yml', 'magic_notebook.py' ].collect { name -> file("${notebooks_dir}/${name}", checkIfExists: true) }
+        // The figure code of the analysis modules, by file name
+        def figure_code   = [ file("${projectDir}/modules/magic/sc/qcbundle/assets/magic_sc_qc_plots.py", checkIfExists: true) ]
+        // [ [ id: analysis ID ], [ bundle, ... ] ]
+        def ch_bundles = SC_QCBUNDLE.out.bundle.groupTuple(sort: { a, b -> a.name <=> b.name })
+        def ch_pages = ch_bundles.flatMap { meta, bundles ->
+            renderedStages(notebookStages(), bundles.collect { bundle -> bundle.name.tokenize('.').last() }).collect { page ->
+                [ page.tier, meta, file("${notebooks_dir}/${page.stage}.qmd", checkIfExists: true),
+                  bundles.findAll { bundle -> page.reads == null || bundle.name.tokenize('.').last() in page.reads },
+                  shared_files + figure_code.findAll { code -> code.name in page.code } ]
+            }
+        }
+        def ch_sc_core = ch_pages
+            .filter { page -> page[0] == 'sc_core' }
+            .multiMap { _tier, meta, notebook, bundles, shared ->
+                notebook: [ meta, notebook ]
+                bundles: bundles
+                shared: shared
+            }
+        STAGE_SC_CORE(ch_sc_core.notebook, ch_sc_core.bundles, [], ch_sc_core.shared, [ [], [] ])
+
+        // The report from the frozen results of every page. Each list is sorted by file name, so that the
+        // task does not depend on which page finished first. The menus of the conventions file travel as
+        // the key 'menus' of the task's meta map; its ext.args keep the pages that were rendered.
+        def menus = conventionsMenus(shared_files[0])
+        QUARTO_ASSEMBLE(
+            STAGE_SC_CORE.out.stage
+                .groupTuple(sort: { a, b -> a.name <=> b.name })
+                .map { meta, notebooks, params_files, freezes -> [ meta + [ menus: menus ], notebooks, params_files, freezes ] },
+            file("${projectDir}/modules/magic/quarto/assemble/assets/theme", checkIfExists: true),
+            shared_files + figure_code
+        )
+        ch_report = QUARTO_ASSEMBLE.out.report
+    }
 
     //
     // Collate and save software versions
@@ -360,6 +409,7 @@ workflow SCRNASEQ {
     samples        = ch_samples                  // channel: [ sample_meta, sample.h5ad ], every sample
     passing        = ch_qc_status.passing        // channel: [ sample_meta, sample.h5ad, qc.tsv.gz ], the samples that go on
     qc_bundle      = SC_QCBUNDLE.out.bundle      // channel: [ [ id: analysis ID ], <analysis_id>.qc_doublets ]
+    report         = ch_report                   // channel: [ [ id: analysis ID, menus: [...] ], secondary/report ]; empty with --skip_report
     adt            = ch_adt                      // channel: [ capture_meta, adt.filtered.h5ad, adt.unfiltered.h5ad | [] ]
     vdj            = ch_vdj                      // channel: [ capture_meta, vdj_dir ]
     metrics        = ch_metrics                  // channel: [ capture_meta, metrics.json ]
@@ -383,6 +433,33 @@ def ingested(ch) {
 //
 def sortedFiles(ch) {
     return ch.map { _meta, item -> item }.toSortedList { a, b -> a.name <=> b.name }.map { files -> [ files ] }
+}
+
+//
+// The stage notebooks of assets/notebooks/: the tier whose image renders each one (sc_core:
+// magic-py-sc-core), the module keys of the bundles it reads (null: every bundle of the analysis)
+// and the figure code it imports beside the two shared files
+//
+def notebookStages() {
+    return [
+        [ stage: '00_summary',     tier: 'sc_core', reads: null,              code: [] ],
+        [ stage: '10_qc_doublets', tier: 'sc_core', reads: [ 'qc_doublets' ], code: [ 'magic_sc_qc_plots.py' ] ]
+    ]
+}
+
+//
+// The stages of a run that has the bundles with these module keys
+//
+def renderedStages(stages, keys) {
+    return stages.findAll { page -> page.reads == null ? !keys.isEmpty() : page.reads.every { key -> key in keys } }
+}
+
+//
+// The menus of the report's navigation bar as the conventions file has them: [ [ label, stages ], ... ]
+//
+def conventionsMenus(conventions) {
+    def content = new org.yaml.snakeyaml.Yaml().load(conventions.text)
+    return content.menus.collect { menu -> [ label: menu.label.toString(), stages: menu.stages.collect { stage -> stage.toString() } ] }
 }
 
 /*

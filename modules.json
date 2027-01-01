@@ -15,6 +15,16 @@
                         "git_sha": "79720085e7d97f3663a0789dd686965747493a2b",
                         "installed_by": ["modules"]
                     },
+                    "quarto/assemble": {
+                        "branch": "main",
+                        "git_sha": "47074ac5115c7b1871cfb25daf352f2b2d5d434e",
+                        "installed_by": ["modules"]
+                    },
+                    "quarto/stage": {
+                        "branch": "main",
+                        "git_sha": "47074ac5115c7b1871cfb25daf352f2b2d5d434e",
+                        "installed_by": ["modules"]
+                    },
                     "sc/cellbender": {
                         "branch": "main",
                         "git_sha": "d654d9429752445186d833098ec06d69f79bce91",

@@ -8,7 +8,7 @@ its schema in `assets/`, and the pipeline then runs its start-up checks: a run t
 succeed stops before any task, with one message that lists every problem found.
 
 This version (0.1.0dev) is under construction. A run from reads or matrices ends after the quality
-control of each sample, its bundle and MultiQC; a run from an `.h5ad` file ends after the start-up
+control of each sample, its bundle, the report and MultiQC; a run from an `.h5ad` file ends after the start-up
 checks and MultiQC. From reads, gene-expression libraries of 10x 3' and 5' captures are analysed (Cell
 Ranger or STARsolo).
 
@@ -260,6 +260,14 @@ mitochondrial share) or outside a hard limit. The hard limits come from the pres
 A sample that keeps fewer than `--min_cells_per_sample` cells (50; at least 1) is dropped: it is listed in
 `pipeline_info/failed_samples.tsv`, in MultiQC and in the bundle, and the run goes on with the others.
 When every sample is dropped the run still ends normally, and its log says so.
+
+## The report (`--skip_report`)
+
+A run from reads or matrices ends with a report in `secondary/report/`, made from the result bundles
+([docs/output.md](output.md#report-and-notebooks)). With `--skip_report` the pages are not
+rendered, and neither `secondary/report/` nor `secondary/notebooks/` is published; the bundles,
+MultiQC and everything else are the same. Resuming the run without it (`-resume`) renders the report
+then, without any analysis step running again.
 
 ## A checkpoint (`--input_h5ad`)
 

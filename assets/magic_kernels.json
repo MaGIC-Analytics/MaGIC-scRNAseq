@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "pipeline": "magic-scrnaseq",
+  "pipeline_version": "0.1.0dev",
+  "model_cache_version": null,
+  "tiers": [
+    { "image": "magic-py-sc-core", "version": "1.0.0", "language": "python", "gpu": true,
+      "kernel_name": "magic-py-sc-core", "display_name": "MaGIC Python scRNA-seq (magic-py-sc-core)" }
+  ],
+  "assembly": { "image": "magic-quarto-assemble", "version": "1.0.0" },
+  "notebooks": {
+    "00_summary.qmd": "magic-py-sc-core",
+    "10_qc_doublets.qmd": "magic-py-sc-core"
+  }
+}

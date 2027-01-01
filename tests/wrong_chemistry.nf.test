@@ -31,6 +31,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir             = "$outputDir"
+                skip_report        = true
                 input              = FixtureTables.write('one_sample.csv', [ 'sample,fastq_1,fastq_2,chemistry',
                     "PRJ043_S01,${FixtureTables.path('fastq/PRJ043_S01_S1_L001_R1_001.fastq.gz', 'pbmc_tiny')},${FixtureTables.path('fastq/PRJ043_S01_S1_L001_R2_001.fastq.gz', 'pbmc_tiny')},10x_3p_v3".toString() ], outputDir)
                 starsolo_whitelist = new File('tests/fixtures/starsolo_whitelists/one_column.txt').canonicalPath
@@ -53,6 +54,7 @@ nextflow_pipeline {
             }
             params {
                 outdir      = "$outputDir"
+                skip_report = true
                 input       = FixtureTables.write('cut_read_1.csv', [ 'sample,fastq_1,fastq_2,chemistry',
                     "PRJ043_S01,${cut.canonicalPath},${FixtureTables.path('fastq/PRJ043_S01_S1_L001_R2_001.fastq.gz', 'pbmc_tiny')},10x_3p_v3".toString() ], outputDir)
                 skip_kraken = true

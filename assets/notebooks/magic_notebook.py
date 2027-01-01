@@ -368,9 +368,13 @@ def magic_artifact_file(b, kind, contrast=None, format=None):
     return magic_file(b, a[0]) if a else None
 
 
+# Columns of IDs, read as text whatever they look like: a sample may be named 007
+MAGIC_ID_COLUMNS = ("sample", "capture_id", "pool_id", "cell_id")
+
+
 def magic_read_tsv(path, nrows=None):
     return pd.read_csv(path, sep="\t", quoting=csv.QUOTE_NONE, na_values=["NA", ""], keep_default_na=False,
-                       nrows=nrows)
+                       nrows=nrows, dtype={c: "str" for c in MAGIC_ID_COLUMNS})
 
 
 def magic_artifact_data(b, kind, contrast=None):
@@ -404,6 +408,11 @@ def magic_run_value(nb, name):
             return None
         v = v.get(k)
     return v
+
+
+def magic_run_label(nb, name):
+    """The label the conventions file gives a run value, or its name."""
+    return nb.conv["run_values"][name].get("label") or name
 
 
 def magic_seed(conv, recorded):
@@ -681,6 +690,67 @@ def magic_deseq2_warnings(nb, codes=None):
     return TagList(*boxes) if boxes else None
 
 
+def magic_id_list(ids, conv):
+    """IDs as one text, at most tables.list_items of them and then how many more there are."""
+    ids, limit = [str(i) for i in ids], conv["tables"]["list_items"]
+    text = ", ".join(ids[:limit])
+    return text if len(ids) <= limit else magic_fill(conv["text"]["list_more"], {"ids": text, "n": len(ids) - limit})[0]
+
+
+def magic_step_reason(code, conv):
+    """A reason code of a step in words, or the code itself where the conventions file has none."""
+    if _missing(code):
+        return ""
+    code = str(code)
+    return conv["text"]["step_reason"].get(code) or conv["text"]["status_reason"].get(code) or code.replace("_", " ")
+
+
+def magic_warning_boxes(nb, key, defs, values=None, types=("warning", "note"), leave_out=()):
+    """The boxes of a module whose warnings name their sample or capture (<code>:<where>[:<detail>]),
+    one box per entry of `defs` (a block of the conventions file: type, codes, title, paragraphs, optionally
+    name_code and name_detail) that has a warning, in the order of the block, without the entries
+    named in `leave_out`. Every warning, with or without a box, is in the list of
+    magic_module_warnings()."""
+    b = nb.bundles.get(key)
+    found = {}
+    for w in [] if b is None else _warnings_of(b.manifest):
+        code, _, rest = w.partition(":")
+        where, _, detail = rest.partition(":")
+        found.setdefault(code, []).append((where, detail))
+    boxes = []
+    for name, d in defs.items():
+        hits = [(code, where, detail) for code in d["codes"] for where, detail in found.get(code, [])]
+        if not hits or d["type"] not in types or name in leave_out:
+            continue
+        said = {}
+        for code, where, detail in hits:
+            # an entry with name_code: true says after the name which of its codes it is
+            # and one with name_detail: false keeps back what its text says already
+            what = (detail if d.get("name_detail", True) else "") or (code if d.get("name_code") else "")
+            said.setdefault(where, []).append(magic_step_reason(what, nb.conv))
+        ids = [where + (" (%s)" % ", ".join(t for t in dict.fromkeys(texts) if t) if any(texts) else "") for where, texts in said.items()]
+        boxes.append(magic_callout(name, d["title"], magic_fill(d["paragraphs"], dict(values or {}, n=len(ids), ids=magic_id_list(ids, nb.conv))), type=d["type"]))
+    return TagList(*boxes) if boxes else None
+
+
+def magic_none_left(nb):
+    """The box of a run in which the cell QC dropped every sample, else None."""
+    b = nb.bundles.get("qc_doublets")
+    if b is None or b.status != "skipped" or b.manifest.get("status_reason") != "too_few_cells":
+        return None
+    d = nb.conv["text"]["no_sample_left"]
+    return magic_callout("no_sample_left", d["title"], magic_fill(d["paragraphs"], {"n": (b.manifest.get("metrics") or {}).get("n_samples")}))
+
+
+def magic_module_note(nb, key):
+    """What the table of modules says beside the status of a module: the words of the conventions file for
+    this module and reason (module_note), else the status and the reason."""
+    m, text = nb.bundles[key].manifest, nb.conv["text"]
+    own = (text.get("module_note") or {}).get(key, {}).get(m.get("status_reason"))
+    reason = magic_reason(m, nb.conv)
+    return own or text["status_word"][m["status"]] + (": " + reason if reason else "")
+
+
 def magic_status_icon(status, conv):
     glyph = {"ok": "\u2713", "empty": "\u26a0", "failed": "\u2717"}.get(status, "\u2013")
     return tag("span", None, tag("span", {"class": "magic-status-icon magic-status-%s" % status, "aria-hidden": "true"}, glyph),
@@ -753,6 +823,23 @@ def magic_tabs(panes, labels=None, nav=None, conv=None, muted=(), label=None, su
 
 
 # --------------------------------------------------------------------------------------------
+# Headline numbers
+# --------------------------------------------------------------------------------------------
+
+def magic_numbers(items):
+    """Headline numbers side by side: items of (key, label, text, note), note None where there is none.
+    Each has the hook data-magic-number="<key>"; the texts are paragraphs, which the page theme gives a
+    readable color in the dark scheme."""
+    # styled here and not by the page theme, so that a live session shows them side by side too
+    return tag("div", {"class": "magic-numbers", "style": "display: flex; flex-wrap: wrap; gap: 0.5em; margin: 1.5em 0"}, [
+        tag("div", {"style": "flex: 1 1 8.5em; border: 1px solid rgba(127, 127, 127, 0.45); border-radius: 6px; padding: 0.5em 1em", "data-magic-number": key},
+            tag("p", {"style": "margin: 0; font-size: 0.875em"}, label),
+            tag("p", {"style": "margin: 0; font-size: 1.6em; font-weight: 700; line-height: 1.25", "data-magic-value": key}, text),
+            tag("p", {"style": "margin: 0; font-size: 0.875em; opacity: 0.85"}, note) if note else None)
+        for key, label, text, note in items])
+
+
+# --------------------------------------------------------------------------------------------
 # Tables
 # --------------------------------------------------------------------------------------------
 
@@ -776,6 +863,13 @@ def _signif(v, digits):
     return v if pd.isna(v) else float("%.*g" % (digits, v))
 
 
+def _short_number(v, digits):
+    if pd.isna(v):
+        return ""
+    v = float(v) if float(v).is_integer() else _signif(float(v), digits)
+    return str(int(v)) if v.is_integer() and abs(v) < 1e15 else str(v)
+
+
 def _is_number_column(s):
     return pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s)
 
@@ -790,23 +884,31 @@ def magic_table(df, conv, id=None, title=None, caption=None, file=None, total=No
     digits = conv["tables"]["signif_digits"]
     has_numbers = any(_is_number_column(shown[c]) for c in shown.columns)
     max_em = MAGIC_WRAP_MAX_EM_NUMBERS if has_numbers else MAGIC_WRAP_MAX_EM
-    for c in shown.columns:
+    numeric_text = []
+    for i, c in enumerate(shown.columns):
         s = shown[c]
         if _is_number_column(s):
-            if pd.api.types.is_float_dtype(s) and ((s.dropna() % 1) != 0).any():
-                shown[c] = s.map(lambda v: _signif(v, digits))
+            if pd.api.types.is_float_dtype(s):
+                # each number as short as it is (1.1e-14, 0.5, 3), a missing one an empty cell; the
+                # column still sorts and aligns as numbers
+                shown[c] = pd.Series([_short_number(v, digits) for v in s], index=s.index, dtype=object)
+                numeric_text.append(i)
             continue
-        text = s.map(lambda v: None if pd.isna(v) else str(v))
+        # a plain list column: pandas' string type would turn None back into NaN
+        text = pd.Series([None if pd.isna(v) else str(v) for v in s], index=s.index, dtype=object)
         longest = max((len(v) for v in text if v is not None), default=0)
         if longest > MAGIC_WRAP_ABOVE:
             em = min(-(-longest // 2), max_em)
-            shown[c] = text.map(lambda v: None if v is None else
+            shown[c] = text.map(lambda v: "" if v is None else
                                 '<div style="white-space: normal; min-width: %sem">%s</div>' % (em, magic_breakable(v)))
         else:
-            shown[c] = text.map(lambda v: None if v is None else _html.escape(v, quote=False))
+            shown[c] = text.map(lambda v: "" if v is None else _html.escape(v, quote=False))
     shown.columns = [magic_breakable(c) for c in shown.columns]
+    # autoWidth stays on: with it the library measures a table again when the pane it is in is shown
     options = {"classes": "compact stripe hover" + (" nowrap" if has_numbers else ""), "pageLength": conv["tables"]["page_length"],
-               "scrollX": True, "autoWidth": False, "showIndex": False, "allow_html": True, "style": "width:100%"}
+               "scrollX": True, "showIndex": False, "allow_html": True, "style": "width:100%"}
+    if numeric_text:
+        options["columnDefs"] = [{"targets": numeric_text, "className": "dt-right"}]
     if decorate is not None:
         options = decorate(options, shown)
     widget = Raw(itables.to_html_datatable(shown, connected=False, **options))
@@ -823,6 +925,26 @@ def magic_table(df, conv, id=None, title=None, caption=None, file=None, total=No
                widget, tag("p", {"class": "magic-caption"}, note))
 
 
+def magic_rename_columns(df, names, values=None):
+    """The columns of a table named in `names` (column: heading), in that order and under their
+    headings; a heading may hold placeholders, filled from `values`."""
+    filled = {c: magic_fill(heading, values or {})[0] for c, heading in names.items() if c in df.columns}
+    return df[list(filled)].rename(columns=filled)
+
+
+def magic_wrapped_header(options, shown):
+    """decorate for magic_table(): the names of the columns may break between words, which keeps a table of
+    many short columns within the page."""
+    return dict(options, classes=options["classes"].replace(" nowrap", ""))
+
+
+def magic_caption(conv, a):
+    """The caption of an artifact: the one of the conventions file for its kind (captions.figures for a
+    plot, captions.tables for a table), else the one of the manifest."""
+    own = ((conv.get("captions") or {}).get("figures" if a.get("type") == "plot" else "tables") or {}).get(a.get("kind"))
+    return own or a.get("caption")
+
+
 def magic_artifact_table(b, a, conv, max_rows=None, transform=None, decorate=None):
     """A table artifact of a bundle, read whole (the note counts every row) and shown up to max_rows."""
     df = magic_read_tsv(magic_file(b, a))
@@ -831,7 +953,7 @@ def magic_artifact_table(b, a, conv, max_rows=None, transform=None, decorate=Non
     total = len(df)
     if transform is not None:
         df = transform(df)
-    return magic_table(df, conv, id=a.get("id"), title=a.get("title"), caption=a.get("caption"), file=a.get("path"), total=total,
+    return magic_table(df, conv, id=a.get("id"), title=a.get("title"), caption=magic_caption(conv, a), file=a.get("path"), total=total,
                        max_rows=max_rows, decorate=decorate)
 
 
@@ -856,9 +978,10 @@ def magic_short_gene_lists(df, conv, columns=("leading_edge", "genes")):
     return df
 
 
-def magic_files(nb, keys, sections=None, intro=None):
+def magic_files(nb, keys, sections=None, intro=None, headings=None):
     """Every file the bundles `keys` list, optionally limited to some manifest sections, under the
-    introduction `intro` (by default the one for one result folder or for several)."""
+    introduction `intro` (by default the one for one result folder or for several); headings
+    (column: heading) renames the columns."""
     keys = _as_list(keys)
     rows = []
     for k in keys:
@@ -880,7 +1003,7 @@ def magic_files(nb, keys, sections=None, intro=None):
         intro = nb.conv["text"]["files_intro_several"] if len(uniq) > 1 else nb.conv["text"]["files_intro"]
     return tag("div", {"class": "magic-files", "data-magic-files": " ".join(keys)},
                tag("p", {"class": "magic-caption"}, magic_fill(intro, {"folder": ", ".join(uniq)})),
-               magic_table(df, nb.conv, max_rows=len(df)))
+               magic_table(df.rename(columns=headings or {}), nb.conv, max_rows=len(df)))
 
 
 # --------------------------------------------------------------------------------------------
@@ -920,17 +1043,127 @@ def magic_figure(id=None, interactive=None, static=None, title=None, caption=Non
                if interactive is not None and static is not None else None)
 
 
+def magic_drawn_figure(figure, alt, conv):
+    """A Matplotlib figure of an analysis module's figure code as magic_png() shows it, in the size its
+    function gave it, but not lower than figures.min_height, and at the resolution of the module's
+    own files."""
+    width, height = figure.get_size_inches()
+    height = max(height, conv["figures"]["min_height"])
+    settings = dict(conv, figures=dict(conv["figures"], dpi=conv["figures"]["static_dpi"]))
+    return magic_png(figure, width, height, alt, settings)
+
+
+def magic_page_figure(fig, conv):
+    """A plotly figure of aggregates as the pages show it: at least figures.min_interactive_height high,
+    the font of the page, a grid that can be seen in the light and in the dark scheme on every axis
+    (the page script recolours the first pair only), bars that start at 0 also when all are empty,
+    the legend above the plot in the order of the traces, and of the tool bar, which would lie over
+    legend and titles, the image export alone."""
+    faint = "rgba(127,127,127,0.25)"
+    fig.update_xaxes(gridcolor=faint, zerolinecolor=faint, rangemode="tozero")
+    fig.update_yaxes(gridcolor=faint, zerolinecolor=faint)
+    fig.update_layout(height=max(fig.layout.height or 0, conv["figures"]["min_interactive_height"]))
+    fig.update_layout(font_family=conv["figures"]["font_family"], legend={"traceorder": "normal", "y": 1.02, "yanchor": "bottom"}, modebar={
+        "remove": ["zoom", "pan", "select", "lasso", "zoomin", "zoomout", "autoscale", "resetscale"], "bgcolor": "rgba(0,0,0,0)", "color": "#808080"})
+    return fig
+
+
 def magic_module_figure(nb, arts, figure, id=None):
     """A static figure drawn on the page from the bundle's tables, set like the module's own
     rendering of it: the title and caption of the module's PNG artifact (one of `arts`) and the
     path of its PDF."""
     png = [a for a in arts if a.get("format") == "png"]
     pdf = [a for a in arts if a.get("format") == "pdf"]
+    caption = magic_caption(nb.conv, png[0]) if png else None
     return tag("div", {"class": "magic-artifact", "data-magic-figure": png[0].get("id") if id is None and png else id},
                tag("p", {"class": "magic-artifact-title"}, tag("strong", None, png[0].get("title"))) if png else None,
                figure,
-               tag("p", {"class": "magic-caption"}, png[0]["caption"]) if png and isinstance(png[0].get("caption"), str) and png[0]["caption"] else None,
+               tag("p", {"class": "magic-caption"}, caption) if isinstance(caption, str) and caption else None,
                tag("p", {"class": "magic-caption"}, magic_fill(nb.conv["text"]["pdf_version"], {"file": pdf[0].get("path")})) if pdf else None)
+
+
+# --------------------------------------------------------------------------------------------
+# Methods draft
+# --------------------------------------------------------------------------------------------
+
+def _is(column, word):
+    """Rows of a true/false column of a table that hold `word` ("true" or "false"); a missing value is neither."""
+    return column.map(lambda v: "" if pd.isna(v) else str(v).lower()) == word
+
+
+def magic_chemistry_labels(captures, conv):
+    """The chemistries of the captures in words (chemistry_label of the conventions file), each once, in
+    the order of the table. Of the value given and the value found, the more specific one is named: the
+    value given may name the version, the one found is the general one."""
+    labels = conv["text"]["chemistry_label"]
+
+    def label(row):
+        given, found = (row[c] if isinstance(row[c], str) else "" for c in ("chemistry_declared", "chemistry_detected"))
+        names = (given, found) if given.startswith(found) else (found, given)
+        return next((labels[c] for c in names if c in labels), labels["not_recorded"])
+
+    return ", ".join(dict.fromkeys(label(row) for _, row in captures.iterrows()))
+
+
+def magic_methods_draft(nb):
+    """What the run did up to the retained cells, for a manuscript: the paragraph
+    page_text.summary.methods_draft of the conventions file, filled from the qc_doublets bundle and the
+    pipeline version in the params file. The clauses (methods_clause) say what happened, not what
+    was asked for: where the counts come from, the captures the ambient step reached or why it did not,
+    the callers that gave calls."""
+    text, T = nb.conv["text"], nb.conv["text"]["methods_clause"]
+    b = magic_bundle(nb, "qc_doublets")
+    samples, captures, ambient, doublets = (magic_artifact_data(b, k) for k in ("samples", "captures", "ambient", "doublets"))
+    total = len(captures)
+
+    def say(name, **values):
+        return magic_fill(T[name], values)[0]
+
+    def listed(items):
+        items = list(dict.fromkeys(items))
+        return say("list_and", first=", ".join(items[:-1]), last=items[-1]) if len(items) > 1 else "".join(items)
+
+    def parts(words):
+        """The words of each capture as a list, with the number of captures where they differ."""
+        counts = words.value_counts(sort=False)
+        return listed(w + ("" if n == total else say("in_some", n=int(n), total=total)) for w, n in counts.items())
+
+    sources = set(captures["source"])
+    quantification = say("reads" if sources <= {"cellranger", "starsolo"} else "matrices", captures=say("captures_one") if total == 1 else say("captures_many", n=total),
+                         chemistry=magic_chemistry_labels(captures, nb.conv),
+                         source=listed(text["source_label"].get(s, s) for s in captures["source"]))
+
+    done = _is(ambient["skipped"], "false")
+    reasons = "; ".join(dict.fromkeys(T["ambient_not_recorded"] if _missing(r) else magic_step_reason(r, nb.conv) for r in ambient.loc[~done, "skip_reason"]))
+    if done.any():
+        removal = say("ambient_removed", parts=parts(ambient.loc[done, "method"].map(lambda m: text["method_label"].get(m, m))))
+        removal += "" if done.all() else " " + say("ambient_rest", n=int((~done).sum()), total=total, reason=reasons)
+    else:
+        removal = say("ambient_none", reason=reasons)
+
+    ran = doublets[_is(doublets["ran"], "true") & (doublets["caller"] != "consensus")]
+    by_capture = [[magic_step_reason(c, nb.conv) for c in own["caller"]] for _, own in ran.groupby("capture_id", sort=False)]
+    enough = pd.Series([listed(callers) for callers in by_capture if len(callers) > 1], dtype=object)
+    action = say(str(magic_run_value(nb, "doublet_action")))
+    if not len(enough):
+        action = say("not_called")
+    elif len(enough) < total:
+        action = say("some_not_called", action=action, n=total - len(enough), total=total)
+
+    kept = samples[samples["status"] == "ok"]
+    return magic_fill(text["page_text"]["summary"]["methods_draft"], {
+        "pipeline_version": nb.params.get("pipeline_version"), "assay_type": text["value_label"].get(magic_run_value(nb, "assay_type")),
+        "organism": ", ".join(dict.fromkeys(text["value_label"].get(s, s) for s in captures["species"].dropna())) or None,
+        "quantification_clause": quantification, "ambient_clause": removal, "nmads": magic_fmt(magic_run_value(nb, "qc_nmads")),
+        "doublet_callers": parts(enough) if len(enough) else say("no_callers"), "doublet_action_clause": action,
+        "min_cells_per_sample": magic_fmt(magic_run_value(nb, "min_cells_per_sample")), "samples_kept": f"{len(kept):,}", "samples_total": f"{len(samples):,}",
+        "cells_kept": f"{int(kept['cells_kept'].sum()):,}"})[0]
+
+
+def magic_copy_block(text, name):
+    """A text to take away, wrapped, with the page's own copy button (Quarto adds it to a code block)."""
+    return tag("div", {"class": "sourceCode magic-copy", "data-magic-text": name},
+               tag("pre", {"class": "sourceCode text code-overflow-wrap code-with-copy"}, tag("code", {"class": "sourceCode text"}, text)))
 
 
 def magic_footer(nb):

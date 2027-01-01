@@ -28,7 +28,7 @@ nextflow_pipeline {
 
     test("text false, an integer and numbers arrive typed - stub") {
 
-        options "-stub --use_gpu false --skip_kraken false --skip_gtf_filter false --save_bam false --kraken_subsample_n 500000 --qc_nmads 3.5 --qc_max_mito 12.5"
+        options "-stub --use_gpu false --skip_kraken false --skip_gtf_filter false --save_bam false --skip_report false --kraken_subsample_n 500000 --qc_nmads 3.5 --qc_max_mito 12.5"
 
         when {
             params {
@@ -53,6 +53,9 @@ nextflow_pipeline {
                 { assert recorded.save_bam == false && recorded.save_bam instanceof Boolean },
                 { assert starsoloBams(workDir) == [] },
                 { assert !new File(outdir, 'alignments').exists() },
+                // --skip_report false: the report is made
+                { assert recorded.skip_report == false && recorded.skip_report instanceof Boolean },
+                { assert new File(outdir, 'secondary/report/index.html').isFile() },
                 { assert recorded.kraken_subsample_n instanceof Integer && recorded.kraken_subsample_n == 500000 },
                 { assert recorded.qc_nmads instanceof Number && recorded.qc_nmads == 3.5 },
                 { assert recorded.qc_max_mito instanceof Number && recorded.qc_max_mito == 12.5 },
@@ -105,7 +108,7 @@ nextflow_pipeline {
 
     test("a bare flag and text true mean true - stub") {
 
-        options "-stub --skip_kraken --use_gpu TRUE --save_bam TRUE"
+        options "-stub --skip_kraken --use_gpu TRUE --save_bam TRUE --skip_report"
 
         when {
             params {
@@ -120,7 +123,9 @@ nextflow_pipeline {
             def outdir = new File(params.outdir)
             def params_files = new File(outdir, 'pipeline_info').listFiles().findAll { f -> f.name ==~ /params_.*\.json/ }
             def recorded = new groovy.json.JsonSlurper().parse(params_files[0])
-            assert recorded.skip_kraken == true && recorded.use_gpu == true
+            assert recorded.skip_kraken == true && recorded.use_gpu == true && recorded.skip_report == true
+            // --skip_report: no page is rendered
+            assert new File(outdir, 'secondary').list() == [ 'magic_scrnaseq.qc_doublets' ]
             // --save_bam TRUE: a BAM for each of the two samples, published to alignments/
             assert starsoloBams(workDir) == [ 'PRJ042_S01.Aligned.sortedByCoord.out.bam', 'PRJ042_S02.Aligned.sortedByCoord.out.bam' ]
             assert new File(outdir, 'alignments').list().sort() == starsoloBams(workDir)

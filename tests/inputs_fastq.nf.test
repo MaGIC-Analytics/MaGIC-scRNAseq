@@ -25,6 +25,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir             = "$outputDir"
+                skip_report        = true
                 input              = FixtureTables.copy('input/gex_two_samples.csv', outputDir)
                 metadata           = FixtureTables.path('design/metadata.csv')
                 contrasts          = FixtureTables.path('design/contrasts.csv')

@@ -24,6 +24,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir             = "$outputDir"
+                skip_report        = true
                 input              = FixtureTables.copy('input/cellranger_auto.csv', outputDir, 'pbmc_tiny')
                 aligner            = 'cellranger'
                 starsolo_whitelist = null
@@ -72,6 +73,7 @@ nextflow_pipeline {
             when {
                 params {
                     outdir             = "$outputDir"
+                    skip_report        = true
                     input              = tableWith(chemistry, outputDir)
                     aligner            = 'cellranger'
                     starsolo_whitelist = null

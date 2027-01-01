@@ -91,6 +91,7 @@ params {
     save_bam: Boolean
     save_align_intermeds: Boolean
     save_qc_files: Boolean
+    skip_report: Boolean
 
     // Boilerplate options
     monochrome_logs: Boolean
@@ -132,7 +133,7 @@ workflow MAGIC_SCRNASEQ {
         params.multiqc_config,
         params.multiqc_logo,
         params.outdir,
-        [ id: params.analysis_id, species: resolveSpecies(params), ambient_method: params.ambient_method, create_bam: params.run_velocity || params.save_bam ],
+        [ id: params.analysis_id, species: resolveSpecies(params), ambient_method: params.ambient_method, create_bam: params.run_velocity || params.save_bam, skip_report: params.skip_report ],
     )
     emit:
     multiqc_report = SCRNASEQ.out.multiqc_report // channel: /path/to/multiqc_report.html

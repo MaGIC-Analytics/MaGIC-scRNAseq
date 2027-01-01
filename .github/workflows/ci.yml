@@ -1,7 +1,11 @@
-# magic-scrnaseq CI: nf-core pipeline lint, Nextflow lint, nf-test in shards. It replaces the
-# nf-core template's eight workflows. It needs:
-#   - the images that the pipeline's modules name, public on their registries (the pipeline tests
-#     pull them);
+# magic-scrnaseq CI: nf-core pipeline lint, Nextflow lint, the kernels file and container parity,
+# the tests of the notebook helpers, nf-test in shards. It replaces the nf-core template's eight
+# workflows. It needs:
+#   - the images that the pipeline's modules and assets/magic_kernels.json name, public on their
+#     registries (the pipeline tests pull them), and ghcr.io/magic-analytics/magic-r-de:1.0.2 for the
+#     R notebook helper;
+#   - MaGIC-Analytics/MaGIC-Workbench, public, at the commit named by MAGIC_WORKBENCH_SHA below: its
+#     schemas/ folder holds the validator of assets/magic_kernels.json and the parity checker;
 #   - MaGIC-Analytics/MaGIC-TestData readable by this workflow. If it is not public, define the
 #     repository secret MAGIC_CI_READ_TOKEN (a read-only token) and the checkout below uses it
 #     instead of github.token. Checking out MaGIC-scRNAseq itself needs no other token.
@@ -39,6 +43,9 @@ concurrency:
 
 env:
   MAGIC_TESTDATA_BASE: ${{ github.workspace }}/magic-testdata
+  # Commit of MaGIC-Workbench whose kernels-file validator and parity checker this pipeline is
+  # checked with. The parity job refuses to run while this is not a full 40-character commit SHA.
+  MAGIC_WORKBENCH_SHA: 5ccab155ebb58e3731b7827842a32425602e07ef
   NXF_ANSI_LOG: false
 
 jobs:
@@ -71,6 +78,120 @@ jobs:
             -e USER="$(id -un)" \
             -e HOME=/tmp/h -e NXF_HOME=/tmp/h/.nextflow -e NXF_VER=26.10.5 \
             -v "$PWD:$PWD" -w "$PWD" --entrypoint nextflow nfcore/tools:4.2.2 lint .
+
+  # The images of the notebooks and of every analysis step agree with assets/magic_kernels.json: the
+  # image versions in the modules' container directives, the container line of each stage alias
+  # (conf/modules.config) and the kernels file, with one --stage-process entry per notebook. Pulls no
+  # image and runs no task; `nextflow inspect` evaluates the pipeline with the test profile, which
+  # reads its inputs from MaGIC-TestData.
+  parity:
+    name: kernels file and container parity
+    runs-on: ubuntu-latest
+    steps:
+      - name: MaGIC-Workbench is pinned to a commit
+        run: |
+          if ! printf '%s' "$MAGIC_WORKBENCH_SHA" | grep -Eqx '[0-9a-f]{40}'; then
+            echo "MAGIC_WORKBENCH_SHA is '$MAGIC_WORKBENCH_SHA': set it to the full commit SHA of MaGIC-Workbench" \
+                 "whose schemas/validate_kernels.py and schemas/check_parity.py the pipeline is checked with."
+            exit 1
+          fi
+
+      - name: Check out MaGIC-scRNAseq
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: magic-scrnaseq
+          persist-credentials: false
+
+      - name: Check out MaGIC-TestData
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MaGIC-Analytics/MaGIC-TestData
+          ref: main
+          path: magic-testdata
+          token: ${{ secrets.MAGIC_CI_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Check out MaGIC-Workbench beside it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MaGIC-Analytics/MaGIC-Workbench
+          ref: ${{ env.MAGIC_WORKBENCH_SHA }}
+          path: magic-workbench
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Nextflow 26.10.5
+        uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3
+        with:
+          version: "26.10.5"
+
+      - name: Kernels file (schema and cross-field rules)
+        working-directory: magic-scrnaseq
+        run: python3 ../magic-workbench/schemas/validate_kernels.py assets/magic_kernels.json
+
+      - name: Container parity
+        working-directory: magic-scrnaseq
+        run: |
+          nextflow config -flat -profile docker,test . > "$RUNNER_TEMP/config_flat.txt"
+          nextflow inspect -format json -profile docker,test . --outdir "$RUNNER_TEMP/inspect_outdir" > "$RUNNER_TEMP/inspect.json"
+          python3 ../magic-workbench/schemas/check_parity.py assets/magic_kernels.json \
+              --modules-dir . \
+              --config-flat "$RUNNER_TEMP/config_flat.txt" \
+              --inspect "$RUNNER_TEMP/inspect.json" \
+              --stage-process 00_summary.qmd=MAGIC_SCRNASEQ:SCRNASEQ:STAGE_SC_CORE \
+              --stage-process 10_qc_doublets.qmd=MAGIC_SCRNASEQ:SCRNASEQ:STAGE_SC_CORE
+
+  # The two notebook helpers and the conventions file in the images they run in: every part of
+  # tests/notebooks/run_tests.sh but the last, which needs the JupyterLab host environment of MaGIC-Workbench
+  # and is left out when MAGIC_HOST_ENV is not set.
+  notebooks:
+    name: notebook helpers
+    runs-on: ubuntu-latest
+    steps:
+      # The same step as in the nf-test job below: magic-py-sc-core alone is 16.6 GB unpacked.
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf \
+            /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/Python \
+            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium \
+            /usr/local/share/boost /usr/local/julia* /usr/share/miniconda /home/linuxbrew \
+            /opt/az /opt/microsoft /opt/google /usr/lib/google-cloud-sdk /usr/lib/firefox \
+            /usr/local/aws-cli /usr/local/aws-sam-cli
+          sudo docker image prune --all --force
+          df -h
+          docker info | grep -E 'Server Version|Storage Driver|Docker Root Dir'
+
+      - name: Check out MaGIC-scRNAseq
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: magic-scrnaseq
+          persist-credentials: false
+
+      - name: Check out MaGIC-TestData
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MaGIC-Analytics/MaGIC-TestData
+          ref: main
+          path: magic-testdata
+          token: ${{ secrets.MAGIC_CI_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Pull the two images
+        run: |
+          docker pull --quiet ghcr.io/magic-analytics/magic-py-sc-core:1.0.0
+          docker pull --quiet ghcr.io/magic-analytics/magic-r-de:1.0.2
+
+      - name: Tests of the notebook helpers
+        working-directory: magic-scrnaseq
+        run: bash tests/notebooks/run_tests.sh "$RUNNER_TEMP/notebooks" all
 
   nf-test:
     name: nf-test ${{ matrix.shard }}/${{ strategy.job-total }}

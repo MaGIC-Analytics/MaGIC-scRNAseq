@@ -16,6 +16,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir         = "$outputDir"
+                skip_report    = true
                 input          = null
                 input_matrices = FixtureTables.copy('input_matrices/10x_h5.csv', outputDir)
             }

@@ -14,6 +14,7 @@ nextflow_pipeline {
         when {
             params {
                 outdir         = "$outputDir"
+                skip_report    = true
                 input          = null
                 input_matrices = FixtureTables.write('no_droplets.csv', [
                     'sample,format,filtered_matrix,raw_matrix,chemistry',
