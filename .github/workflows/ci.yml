@@ -100,7 +100,7 @@ jobs:
             /usr/local/aws-cli /usr/local/aws-sam-cli
           sudo docker image prune --all --force
           df -h
-          docker info --format 'Docker {{.ServerVersion}}, storage driver {{.Driver}}, root {{.DockerRootDir}}'
+          docker info | grep -E 'Server Version|Storage Driver|Docker Root Dir'
 
       - name: Check out MaGIC-scRNAseq
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
