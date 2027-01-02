@@ -88,6 +88,8 @@ nextflow_pipeline {
             // MultiQC: the QC table, and no section for dropped samples where there is none
             assertAll(
                 { assert mqc('multiqc_qc_samples_table.txt').collect { row -> [ row.Sample, row.status ] } == samples.collect { s -> [ s, 'ok' ] } },
+                // The columns about the figures are in the table, but hidden
+                { [ 'panels_drawn', 'panel_page' ].each { column -> assert new File(outdir, 'multiqc/multiqc_report.html').text.contains("class=\"${column} column-hidden\"".toString()) } },
                 { assert !new File(outdir, 'multiqc/multiqc_data/multiqc_failed_samples_table.txt').exists() },
                 { assert new File(outdir, 'pipeline_info/failed_samples.tsv').readLines().size() == 1 && new File(outdir, 'pipeline_info/failed_samples.tsv').text.startsWith('sample\tstage\treason\t') }
             )

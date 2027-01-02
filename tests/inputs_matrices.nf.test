@@ -166,7 +166,7 @@ nextflow_pipeline {
         then {
             StartupProblems.onlyUnsupported(workflow, [
                 "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
-                "--input_matrices row 1: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone",
+                "--input_matrices row 1: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyze the gene expression alone",
             ])
         }
     }
@@ -190,8 +190,8 @@ nextflow_pipeline {
 
     // Each column of a later step on a delivery that is analysed without it: refused, never ignored
     [
-        [ 'adt_matrix', 'matrices/PRJ042_P01.adt_counts.tsv.gz', 'adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone' ],
-        [ 'vdj_dir', 'matrices/PRJ042_S02_filtered_feature_bc_matrix', 'vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyse the gene expression alone' ],
+        [ 'adt_matrix', 'matrices/PRJ042_P01.adt_counts.tsv.gz', 'adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyze the gene expression alone' ],
+        [ 'vdj_dir', 'matrices/PRJ042_S02_filtered_feature_bc_matrix', 'vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyze the gene expression alone' ],
         [ 'assignments', 'matrices/PRJ042_P01.assignment_confidence_table.csv', 'assignments is filled, and splitting a hashed pool into its samples is not supported in this version' ],
     ].each { column, value, refusal ->
         test("${column} filled on a gene-expression delivery - refused as not supported") {

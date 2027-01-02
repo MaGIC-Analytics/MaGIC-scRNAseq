@@ -506,9 +506,9 @@ nextflow_function {
             assert function.result.errors == [
                 "--input_matrices row 1: the delivery 'PRJ042_P01' is hashed, and splitting a hashed pool into its samples is not supported in this version",
                 "--input_matrices row 2: the delivery 'PRJ042_P02' is a pool of --sample_map (flex_probe), and splitting a pool into its samples is not supported in this version",
-                '--input_matrices row 3: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone',
+                '--input_matrices row 3: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyze the gene expression alone',
                 '--input_matrices row 4: format parse_dge (a Parse DGE_filtered folder) is not supported in this version',
-                '--input_matrices row 5: vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyse the gene expression alone',
+                '--input_matrices row 5: vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyze the gene expression alone',
             ]
             assert function.result.warnings == []
         }

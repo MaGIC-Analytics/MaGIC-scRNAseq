@@ -1393,13 +1393,13 @@ def startupProblems(pipeline_params, tables) {
             errors << "${where}: the delivery '${idText(delivery)}' is a pool of --sample_map (${idText(pool_type)}), and splitting a pool into its samples is not supported in this version"
         }
         if (textValue(row.adt_matrix)) {
-            errors << "${where}: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyse the gene expression alone"
+            errors << "${where}: adt_matrix is filled, and surface-protein matrices are not supported in this version; empty the cell to analyze the gene expression alone"
         }
         if (textValue(row.format) == 'parse_dge') {
             errors << "${where}: format parse_dge (a Parse DGE_filtered folder) is not supported in this version"
         }
         if (textValue(row.vdj_dir)) {
-            errors << "${where}: vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyse the gene expression alone"
+            errors << "${where}: vdj_dir is filled, and V(D)J results are not supported in this version; empty the cell to analyze the gene expression alone"
         }
         // auto needs to know what the matrix comes from; a 10x .h5 or MTX folder says so itself
         if (textValue(row.raw_matrix) && textValue(row.format) in [ 'h5ad', 'counts_tsv' ] && (textValue(row.chemistry) ?: 'unknown') == 'unknown' && (textValue(pipeline_params.ambient_method) ?: 'auto') == 'auto') {

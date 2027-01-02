@@ -100,7 +100,7 @@
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.(csv|tsv)$",
                     "schema": "assets/schema_subsets.json",
-                    "description": "Table (CSV or TSV) of cell subsets to analyse again: subset_id, obs_col, include_values, and optional reintegrate, run_pseudobulk and run_trajectory.",
+                    "description": "Table (CSV or TSV) of cell subsets to analyze again: subset_id, obs_col, include_values, and optional reintegrate, run_pseudobulk and run_trajectory.",
                     "fa_icon": "fas fa-filter"
                 },
                 "outdir": {
@@ -350,7 +350,7 @@
             "title": "Ambient RNA and surface protein",
             "type": "object",
             "fa_icon": "fas fa-wind",
-            "description": "Removal of ambient RNA per capture and normalisation of surface-protein counts.",
+            "description": "Removal of ambient RNA per capture and normalization of surface-protein counts.",
             "properties": {
                 "ambient_method": {
                     "type": "string",
@@ -389,7 +389,7 @@
                 "adt_isotype_pattern": {
                     "type": "string",
                     "default": "(?i)^isotype|^IgG.*ctrl",
-                    "description": "Regular expression for isotype-control antibodies, used by dsb normalisation of surface-protein counts.",
+                    "description": "Regular expression for isotype-control antibodies, used by dsb normalization of surface-protein counts.",
                     "fa_icon": "fas fa-search"
                 }
             }
@@ -447,7 +447,7 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 100,
-                    "description": "Maximum percent haemoglobin counts per cell; empty means the assay preset (5 for scrna, 2 for snrna).",
+                    "description": "Maximum percent hemoglobin counts per cell; empty means the assay preset (5 for scrna, 2 for snrna).",
                     "fa_icon": "fas fa-sliders-h"
                 },
                 "min_cells_per_sample": {
@@ -737,7 +737,7 @@
                 "run_programs": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Score transcription-factor activity (CollecTRI) and signalling pathways (PROGENy) per cell.",
+                    "description": "Score transcription-factor activity (CollecTRI) and signaling pathways (PROGENy) per cell.",
                     "fa_icon": "fas fa-cogs"
                 },
                 "score_hallmark": {
@@ -851,7 +851,7 @@
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
-                    "description": "Logo for the MultiQC report. It replaces the MaGIC logo in the light and the dark colour mode.",
+                    "description": "Logo for the MultiQC report. It replaces the MaGIC logo in the light and the dark color mode.",
                     "fa_icon": "fas fa-image"
                 },
                 "multiqc_config": {
@@ -868,7 +868,7 @@
             "type": "object",
             "fa_icon": "fas fa-file-import",
             "description": "Less common options for the pipeline, typically set in a config file.",
-            "help_text": "These options are common to all nf-core pipelines and allow you to customise some of the core preferences for how the pipeline runs.\n\nTypically these options would be set in a Nextflow config file loaded for all pipeline runs, such as `~/.nextflow/config`.",
+            "help_text": "These options are common to all nf-core pipelines and allow you to customize some of the core preferences for how the pipeline runs.\n\nTypically these options would be set in a Nextflow config file loaded for all pipeline runs, such as `~/.nextflow/config`.",
             "properties": {
                 "version": {
                     "type": "boolean",
@@ -902,7 +902,7 @@
                 },
                 "monochrome_logs": {
                     "type": "boolean",
-                    "description": "Do not use coloured log outputs.",
+                    "description": "Do not use colored log outputs.",
                     "fa_icon": "fas fa-palette",
                     "hidden": true
                 },

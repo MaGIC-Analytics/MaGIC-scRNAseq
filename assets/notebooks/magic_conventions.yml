@@ -469,7 +469,7 @@ text:
         - "called_cells_emptied"
       title: "Called cells emptied by ambient removal"
       paragraphs:
-        - "CellBender reduced some called cells to zero counts; these fail the first QC gate in: {ids}."
+        - "Ambient removal reduced some called cells to zero counts; these fail the first QC gate in: {ids}."
     third_caller:
       type: "note"
       codes:
@@ -581,8 +581,6 @@ text:
         - "Preliminary UMAP embeddings and Leiden clusters computed independently per sample across all called cells before filtering. Clusters removed almost entirely may represent low-quality debris/damaged cells or a specialized cell type sensitive to default thresholds. Cluster IDs do not correspond across samples."
       captures:
         - "Native alignment and cell-calling metrics reported per capture alongside the input counts entering quality control."
-      limits:
-        - "Figures with a panel per sample show the first {drawn} of {n} samples by name. Without a panel: {ids}. Every table and every other figure holds all samples." # placeholder
       subsample:
         - "Figures that draw single cells show {drawn} of {n} cells, a fixed random sample in proportion to the size of each sample. Every number on this page counts all cells." # placeholder
       doublet_clause: " and is not a consensus doublet" # placeholder
@@ -641,7 +639,7 @@ text:
       presentation: "Presentation settings" # placeholder
       presentation_rows:
         max_points: "Cells drawn in figures of single cells" # placeholder
-        max_samples: "Samples with a panel of their own" # placeholder
+        max_samples: "Samples per tab in figures with a panel per sample" # placeholder
         max_rows: "Rows embedded per table" # placeholder
         marker_rows: "Rows embedded of the marker table" # placeholder
         dropdown_above: "Navigation becomes a dropdown above" # placeholder
@@ -694,6 +692,7 @@ text:
         cells_failing: "Cells failing"
         failing_pct: "Failing (%)"
       violins: "Samples {first} to {last}" # placeholder
+      violins_one: "Sample {first}" # placeholder
       violins_nav: "Samples" # placeholder
       quantiles: "Metrics per sample, called and kept cells" # placeholder
       quantiles_nav: "Metric" # placeholder

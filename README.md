@@ -33,7 +33,7 @@ Optional tables: `--sample_map` splits capture pools into biological samples
 ([`assets/schema_sample_map.json`](assets/schema_sample_map.json)), `--metadata` and `--contrasts`
 describe the design ([`assets/schema_metadata.json`](assets/schema_metadata.json),
 [`assets/schema_contrasts.json`](assets/schema_contrasts.json)), `--subsets` names cell subsets to
-analyse again ([`assets/schema_subsets.json`](assets/schema_subsets.json)).
+analyze again ([`assets/schema_subsets.json`](assets/schema_subsets.json)).
 
 ## The samplesheet (`--input`)
 

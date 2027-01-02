@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/MaGIC-Analytics/MaGIC-scRNAseq/main/assets/schema_subsets.json",
     "title": "magic/scrnaseq pipeline - params.subsets schema",
-    "description": "Cell subsets to analyse again within the run, given with --subsets. One row per subset. <analysis_id>__<subset_id> is at most 64 characters (checked at start-up).",
+    "description": "Cell subsets to analyze again within the run, given with --subsets. One row per subset. <analysis_id>__<subset_id> is at most 64 characters (checked at start-up).",
     "type": "array",
     "items": {
         "type": "object",

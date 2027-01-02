@@ -84,7 +84,7 @@ These tests are run with Nextflow 26.10.5, the version the pipeline is developed
 
 ### Pipeline contribution conventions
 
-nf-core semi-standardises how you write code and other contributions to make the magic/scrnaseq code and processing logic more understandable for new contributors and to ensure quality.
+nf-core semi-standardizes how you write code and other contributions to make the magic/scrnaseq code and processing logic more understandable for new contributors and to ensure quality.
 
 #### Add a new pipeline step
 
@@ -117,7 +117,7 @@ Use the following naming schemes for channels to make the channel flow easier to
 
 #### Default parameter values
 
-Parameters should be initialised and defined with default values within the `params` scope in `nextflow.config`.
+Parameters should be initialized and defined with default values within the `params` scope in `nextflow.config`.
 They should also be documented in the pipeline JSON schema.
 
 To update `nextflow_schema.json`, run:

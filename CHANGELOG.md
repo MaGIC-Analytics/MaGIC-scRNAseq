@@ -13,7 +13,7 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
   its description in `nextflow_schema.json`.
 - Six input schemas: `--input`, `--input_matrices`, `--sample_map`, `--metadata`, `--contrasts`,
   `--subsets`.
-- Normalisation of the samplesheet (modality from the name ending, sample ID, chemistry, lanes,
+- Normalization of the samplesheet (modality from the name ending, sample ID, chemistry, lanes,
   captures) and the start-up checks, reported in one message before any task.
 - The workflow skeleton with the three entry modes, `DEMUX_OR_MERGE_SAMPLES` as a placeholder,
   and MultiQC; a test profile on placeholder inputs; CI with lint and nf-test in four shards.
@@ -54,7 +54,7 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
 - Ingestion of STARsolo, Cell Ranger and delivered matrices (`MAGIC_INGEST_MATRICES`: 10x `.h5`,
   MTX folders, `.h5ad`, count tables) into the same objects. A STARsolo capture with fewer than half
   of its reads on the whitelist fails the run.
-- Inputs this version cannot analyse stop the run at start-up as not supported: surface-protein,
+- Inputs this version cannot analyze stop the run at start-up as not supported: surface-protein,
   hashtag, V(D)J, Flex and Parse libraries, pools and a sample on several captures, from reads
   and from matrices.
 - Ambient-RNA removal per capture (`REMOVE_AMBIENT`: CellBender, SoupX, DecontX or none by
@@ -67,7 +67,7 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
   and the run goes on.
 - The report in `secondary/report/`: an overview and a QC page, each a notebook rendered in the image of its
   analysis step, with the notebooks, their frozen results and the script that rebuilds the report in
-  `secondary/notebooks/`. `--skip_report` leaves both folders out.
+  `secondary/notebooks/`. Figures with a panel per sample show every sample, in tabs of 12. `--skip_report` leaves both folders out.
 - `assets/magic_kernels.json`, the images of the notebooks' kernels, copied to `pipeline_info/` in every run.
 - The run summary `pipeline_info/magic_summary.json`, written at the end of every run: status and QC flags per
   sample, headline figures ready to print, and the status of every module (`assets/summary.schema.json`, version

@@ -1,0 +1,124 @@
+import groovy.json.JsonSlurper
+
+// The QC page of cohorts with more samples than one figure has panels for: every figure with a panel per
+// sample is shown in tabs of 12 samples, and each tab has the figure, the title and the PDF of its own
+// samples. The bundles are made from synthetic tables (the test tables of sc/qcbundle), without the steps before.
+nextflow_process {
+
+    name "Test the pages of samples on the QC page"
+    script "../modules/magic/quarto/stage/main.nf"
+    process "QUARTO_STAGE"
+    config "./report_sample_pages.config"
+    tag "report"
+    tag "report_sample_pages"
+
+    def module = 'modules/magic/sc/qcbundle'
+    def notebooks = 'assets/notebooks'
+    def kinds = [ 'metric_violins', 'counts_genes', 'embedding_state', 'embedding_clusters', 'clusters', 'doublet_scores' ]
+    def views = [ embedding_state: 'state', embedding_clusters: 'clusters', clusters: 'composition' ]
+
+    test("12 samples without tabs, 13 and 30 samples in tabs") {
+        setup {
+            run("MAKE_TABLES") {
+                script "../modules/magic/sc/qcbundle/tests/make_tables.nf"
+                process {
+                    """
+                    input[0] = channel.of(
+                        [ id: 'PRJ012', make: '--samples 12 --cells 120' ],
+                        [ id: 'PRJ013', make: '--samples 13 --cells 120' ],
+                        [ id: 'PRJ030', make: '--samples 31 --cells 120 --empty PRJ042_S105 --unclustered PRJ042_S120' ]
+                    )
+                    input[1] = file("${baseDir}/${module}/tests/make_tables.py", checkIfExists: true)
+                    """
+                }
+            }
+            run("SC_QCBUNDLE") {
+                script "../modules/magic/sc/qcbundle/main.nf"
+                process {
+                    """
+                    input[0] = MAKE_TABLES.out.tables.map { meta, cells, summaries, embeddings, metrics -> [ meta, cells, summaries, embeddings, [], [], [], metrics ] }
+                    input[1] = file("${baseDir}/${module}/assets/magic_sc_qc_plots.py", checkIfExists: true)
+                    input[2] = file("${baseDir}/${notebooks}/magic_conventions.yml", checkIfExists: true)
+                    """
+                }
+            }
+        }
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                pages = SC_QCBUNDLE.out.bundle.multiMap { meta, bundle ->
+                    notebook: [ [ id: meta.id ], file("${baseDir}/${notebooks}/10_qc_doublets.qmd", checkIfExists: true) ]
+                    bundle: bundle
+                }
+                input[0] = pages.notebook
+                input[1] = pages.bundle
+                input[2] = []
+                input[3] = [ 'assets/notebooks/magic_conventions.yml', 'assets/notebooks/magic_notebook.py', 'modules/magic/sc/qcbundle/assets/magic_sc_qc_plots.py' ]
+                    .collect { name -> file("${baseDir}/\${name}", checkIfExists: true) }
+                input[4] = [ [], [] ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            def runs = process.out.stage.collectEntries { meta, _qmd, params, freeze ->
+                def task = new File(params.toString()).parentFile.parentFile.parentFile
+                def bundle = new File(task, "secondary/${meta.id}.qc_doublets").canonicalFile
+                def read = [ baseDir, bundle.path, new File(freeze.toString()).canonicalPath ]
+                def folder = new File("${launchDir}/${meta.id}")
+                folder.mkdirs()
+                ReportPages.run(ReportPages.STAGE_IMAGE, folder, read, [ 'python3', '-B', '-I', "${baseDir}/tests/notebooks/sample_pages.py".toString(),
+                    "${freeze}/execute-results/html.json".toString(), bundle.path, "${baseDir}/${notebooks}".toString(), "${baseDir}/${module}/assets/magic_sc_qc_plots.py".toString(), 'shown.json' ])
+                [ (meta.id): [ shown: new JsonSlurper().parse(new File(folder, 'shown.json')), bundle: bundle ] ]
+            }
+            def sample = { number -> "PRJ042_S${number}".toString() }
+            def expected = [
+                PRJ012: [ pages: [ (101..112).collect(sample) ], labels: [ null ], titles: [ '' ] ],
+                PRJ013: [ pages: [ (101..112).collect(sample), [ sample(113) ] ], labels: [ 'Samples 1 to 12', 'Sample 13' ], titles: [ ': samples 1 to 12 of 13', ': sample 13 of 13' ] ],
+                PRJ030: [ pages: [ ((101..113) - 105).collect(sample), (114..125).collect(sample), (126..131).collect(sample) ],
+                          labels: [ 'Samples 1 to 12', 'Samples 13 to 24', 'Samples 25 to 30' ], titles: [ ': samples 1 to 12 of 30', ': samples 13 to 24 of 30', ': samples 25 to 30 of 30' ] ],
+            ]
+            assert runs.keySet() == expected.keySet()
+            assert process.out.versions.collect { file -> new File(file.toString()) }.every { file -> file.name == 'versions.yml' && file.text.contains('quarto: ') }
+            runs.each { id, run ->
+                def want = expected[id]
+                def several = want.pages.size() > 1
+                def numbers = (1..want.pages.size())
+                def manifest = new JsonSlurper().parse(new File(run.bundle, 'manifest.json'))
+                def figures = { String kind, boolean interactive -> run.shown.figures.findAll { f -> f.kind == kind && f.interactive == interactive } }
+                def dotted = { int page -> page == 1 ? '' : ".page${page}" }
+                assert run.shown.faults == []
+                // No text about samples left out
+                assert !('limits' in run.shown.text) && 'intro' in run.shown.text
+                kinds.each { kind ->
+                    def shown = figures(kind, false)
+                    def outer = views[kind] ? [ [ 'embedding', views[kind] ] ] : []
+                    assertAll(
+                        // Every sample in exactly one tab of each figure, in the order of the table
+                        { assert shown*.samples == want.pages : "${id} ${kind}" },
+                        // IDs carry the page with a dot, files with an underscore; each tab names the one PDF of its page
+                        { assert shown*.id == numbers.collect { k -> "qc_doublets.${kind}${dotted(k)}.png".toString() } },
+                        { assert shown*.pdfs == numbers.collect { k -> [ "plots/${id}.${kind}${k == 1 ? '' : "_page${k}"}.pdf".toString() ] } },
+                        { assert shown.every { f -> new File(run.bundle, f.pdfs[0]).isFile() && manifest.artifacts.find { a -> a.path == f.pdfs[0] }.title == f.title } },
+                        { assert [ shown*.title, want.titles ].transpose().every { title, end -> several ? title.endsWith(end) : !(title =~ /samples? \d/) } },
+                        // The tabs around it: those of the samples, inside the view of the embedding
+                        { assert shown*.tabs.collect { tabs -> tabs.collect { t -> [ t.nav, t.key ] } } == numbers.collect { k -> outer + (several ? [ [ 'samples', "page${k}".toString() ] ] : []) } },
+                        { assert !several || shown*.tabs.collect { tabs -> tabs[-1].label } == want.labels },
+                        { assert !several || shown*.tabs.collect { tabs -> tabs[-1].open } == numbers.collect { k -> k == 1 } },
+                        { assert shown*.tabs.flatten().every { t -> t.linked } }
+                    )
+                }
+                // The interactive composition has the samples of its tab that have clusters, and the static one under it
+                def interactive = figures('clusters', true)
+                assertAll(
+                    { assert interactive*.samples == want.pages.collect { names -> id == 'PRJ030' ? names - sample(120) : names } },
+                    { assert interactive*.id == numbers.collect { k -> "interactive.clusters${dotted(k)}".toString() } },
+                    { assert figures('clusters', false)*.inside == interactive*.id && interactive*.pdfs == figures('clusters', false)*.pdfs }
+                )
+            }
+        }
+    }
+}

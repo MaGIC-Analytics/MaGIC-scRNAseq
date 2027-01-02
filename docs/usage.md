@@ -9,10 +9,10 @@ succeed stops before any task, with one message that lists every problem found.
 
 This version (0.1.0dev) is under construction. A run from reads or matrices ends after the quality
 control of each sample, its bundle, the report and MultiQC; a run from an `.h5ad` file ends after the start-up
-checks and MultiQC. From reads, gene-expression libraries of 10x 3' and 5' captures are analysed (Cell
+checks and MultiQC. From reads, gene-expression libraries of 10x 3' and 5' captures are analyzed (Cell
 Ranger or STARsolo).
 
-What the tables below describe and this version cannot analyse yet stops the run at start-up, with a
+What the tables below describe and this version cannot analyze yet stops the run at start-up, with a
 message that says "not supported in this version", before any task:
 
 - from reads: `csp`, `hto`, `vdj_t` and `vdj_b` libraries, Flex and Parse captures, pools
@@ -47,7 +47,7 @@ The chemistry values: `10x_3p_v2` is 3' v2, `10x_3p_v3` Next GEM 3' v3, `10x_3p_
 Cell Ranger; `10x_flex` is Flex (fixed RNA profiling); `parse_v1` to `parse_v4` are the Parse
 Evercode chemistries.
 
-### Normalisation, in order
+### Normalization, in order
 
 1. **Modality.** With `auto`, a sample name ending in `_gex`, `_csp`, `_hto`, `_vdjt` or `_vdjb`
    has that modality (`_vdjt` is `vdj_t`, `_vdjb` is `vdj_b`). With no ending, `auto` is
@@ -202,13 +202,13 @@ CSV or TSV, one row per sample or pool.
   `DGE_filtered` folder. A `--sample_map` with `parse_well` rows is refused with
   `--input_matrices`.
 - **Genes.** The features are those of the delivery; no biotype filter is applied to them and no
-  gene table is joined. Mitochondrial, ribosomal and haemoglobin genes are found by their
+  gene table is joined. Mitochondrial, ribosomal and hemoglobin genes are found by their
   symbols, so a delivery counted on an unfiltered GTF counts its mitochondrial rRNA and tRNA genes
   as mitochondrial, which a run from FASTQ files has removed. `--exogenous_features` names the
   exogenous genes.
 - **Hashed pools.** A delivery is hashed when `--sample_map` has `hto` rows for its pool, or its
   `hto_matrix` is filled; it then needs both the `hto` sample map and `assignments`. Hashtags
-  are recognised only this way, never by their feature type.
+  are recognized only this way, never by their feature type.
 - No reference is required in this mode.
 
 ```csv
@@ -500,9 +500,9 @@ Specify the path to a specific config file (this is a core Nextflow command). Se
 
 ### Resource requests
 
-Whilst the default requirements set within the pipeline will hopefully work for most people and with most input data, you may find that you want to customise the compute resources that the pipeline requests. Each step in the pipeline has a default set of requirements for number of CPUs, memory and time. For most of the pipeline steps, if the job exits with any of the error codes specified [here](https://github.com/nf-core/rnaseq/blob/4c27ef5610c87db00c3c5a3eed10b1d161abf575/conf/base.config#L18) it will automatically be resubmitted with higher resources request (2 x original, then 3 x original). If it still fails after the third attempt then the pipeline execution is stopped.
+While the default requirements set within the pipeline will hopefully work for most people and with most input data, you may find that you want to customize the compute resources that the pipeline requests. Each step in the pipeline has a default set of requirements for number of CPUs, memory and time. For most of the pipeline steps, if the job exits with any of the error codes specified [here](https://github.com/nf-core/rnaseq/blob/4c27ef5610c87db00c3c5a3eed10b1d161abf575/conf/base.config#L18) it will automatically be resubmitted with higher resources request (2 x original, then 3 x original). If it still fails after the third attempt then the pipeline execution is stopped.
 
-To change the resource requests, please see the [max resources](https://nf-co.re/docs/running/configuration/nextflow-for-your-system#set-max-resources) and [customise process resources](https://nf-co.re/docs/running/configuration/nextflow-for-your-system#customize-process-resources) section of the nf-core website.
+To change the resource requests, please see the [max resources](https://nf-co.re/docs/running/configuration/nextflow-for-your-system#set-max-resources) and [customize process resources](https://nf-co.re/docs/running/configuration/nextflow-for-your-system#customize-process-resources) section of the nf-core website.
 
 ### Custom Containers
 

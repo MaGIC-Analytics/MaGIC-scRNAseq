@@ -252,7 +252,7 @@ workflow SCRNASEQ {
         .combine(ch_samples.count())
         .subscribe { passing, all ->
             if (all > 0 && passing == 0) {
-                log.warn("No sample is left after the quality control (${all} of ${all} dropped), so no later step has anything to analyse")
+                log.warn("No sample is left after the quality control (${all} of ${all} dropped), so no later step has anything to analyze")
             }
         }
 

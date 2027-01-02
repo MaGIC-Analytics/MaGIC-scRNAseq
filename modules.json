@@ -17,7 +17,7 @@
                     },
                     "quarto/assemble": {
                         "branch": "main",
-                        "git_sha": "47074ac5115c7b1871cfb25daf352f2b2d5d434e",
+                        "git_sha": "2356ea4ebb481651d2980b16d0a48d7cfecfc62c",
                         "installed_by": ["modules"]
                     },
                     "quarto/stage": {
@@ -57,7 +57,7 @@
                     },
                     "sc/qcbundle": {
                         "branch": "main",
-                        "git_sha": "1aa841f21f66fc10ef28ccbec46abf7e74f54cc0",
+                        "git_sha": "2356ea4ebb481651d2980b16d0a48d7cfecfc62c",
                         "installed_by": ["modules"]
                     },
                     "sc/samples": {

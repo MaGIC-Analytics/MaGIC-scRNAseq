@@ -40,8 +40,8 @@ count = {
     "called": len(obs), "failed": int((~obs["qc_pass"]).sum()), "kept": int(obs["keep"].sum()),
     "doublet": int((obs["doublet_consensus"] & obs["qc_pass"]).sum()),
 }
-with_cells = samples[samples["cells_called"] > 0]
-panels_left_out = with_cells.loc[~with_cells["panels_drawn"].astype(bool), "sample"].tolist()
+# The samples on each page of the figures with a panel per sample, as in the files of the bundle
+sample_pages = [list(names) for _, names in samples.dropna(subset=["panel_page"]).groupby("panel_page")["sample"]]
 assay = mn.magic_run_value(nb, "assay_type")
 values = dict(
     mn.magic_text_values(nb), samples=len(samples), cells_called=f"{count['called']:,}", cells_kept=f"{count['kept']:,}",
@@ -65,17 +65,52 @@ def percent(part, whole):
     return f"{100 * part / whole:.1f}" if whole else "0"
 
 
-def static(kind, figure):
+def page_mark(page):
+    return "" if page == 1 else f".page{page}"
+
+
+def files_of(kind, page):
+    """The PNG and the PDF the bundle has of a figure, or of one page of samples of it, found by their IDs:
+    the pages of a figure share its kind."""
+    listed = {a["id"]: a for a in qc.artifacts}
+    ids = [f"qc_doublets.{kind}{page_mark(page)}.{suffix}" for suffix in ("png", "pdf")]
+    missing = [i for i in ids if i not in listed]
+    if missing:
+        mn.magic_fail("bundle ", qc.folder, " lists no ", ", ".join(missing))
+    return [listed[i] for i in ids]
+
+
+def static(kind, figure, page=1):
     """A figure of the bundle drawn again here, with its title, its caption and the path of its PDF."""
-    arts = mn.magic_artifacts(qc, kind, formats=["png", "pdf"])
+    arts = files_of(kind, page)
     return mn.magic_module_figure(nb, arts, mn.magic_drawn_figure(figure, arts[0]["title"], conv))
 
 
-def both(kind, interactive, figure):
+def both(kind, interactive, figure, page=1):
     """The interactive figure of a table, with the static one folded under it."""
-    art = mn.magic_artifacts(qc, kind, formats="png")[0]
-    return mn.magic_figure(id="interactive." + kind, interactive=mn.magic_page_figure(interactive, conv), title=art["title"], caption=mn.magic_caption(conv, art),
-                           static=static(kind, figure), static_label=LABEL["static"])
+    art = files_of(kind, page)[0]
+    return mn.magic_figure(id=f"interactive.{kind}{page_mark(page)}", interactive=mn.magic_page_figure(interactive, conv), title=art["title"], caption=mn.magic_caption(conv, art),
+                           static=static(kind, figure, page), static_label=LABEL["static"])
+
+
+def by_page(kind, show, sub=False):
+    """A figure with a panel per sample: what show(page, names) gives for each page of samples, in tabs. Samples
+    that fit on one page have no tabs, and names is None: the figure code then draws them all."""
+    if not mn.magic_artifacts(qc, kind, formats="png"):
+        return nothing
+    if len(sample_pages) == 1:
+        return show(1, None)
+    panes, labels, last = {}, [], 0
+    for page, names in enumerate(sample_pages, start=1):
+        first, last = last + 1, last + len(names)
+        panes[f"page{page}"] = show(page, names)
+        labels += mn.magic_fill(LABEL["violins_one" if first == last else "violins"], {"first": first, "last": last})
+    return mn.magic_tabs(panes, labels=labels, nav="samples", conv=conv, label=LABEL["violins_nav"], sub=sub)
+
+
+def static_by_page(kind, draw, sub=False):
+    """by_page() of a static figure; draw(names) draws the samples of a page."""
+    return by_page(kind, lambda page, names: static(kind, draw(names), page), sub)
 ```
 
 ```{python}
@@ -101,7 +136,6 @@ mn.TagList(
         ("cells_kept", LABEL["cells_kept"], f"{count['kept']:,}", note("kept_dropped_note" if in_dropped else "share_note", count["kept"], n=f"{in_dropped:,}")),
     ]),
     mn.magic_warning_boxes(nb, "qc_doublets", conv["text"]["qc_warnings"], values, leave_out=("sample_dropped",) if none_left else ()),
-    text("limits", drawn=len(with_cells) - len(panels_left_out), n=len(with_cells), ids=mn.magic_id_list(panels_left_out, conv)) if panels_left_out else None,
     text("subsample", drawn=f"{len(cells):,}", n=f"{len(obs):,}") if len(cells) < len(obs) else None,
     mn.magic_module_warnings(nb, "qc_doublets"),
 )
@@ -184,16 +218,7 @@ text("metrics")
 
 ```{python}
 #| label: metric-violins
-# At most max_samples samples per figure, so that names and shapes stay readable
-if mn.magic_artifacts(qc, "metric_violins"):
-    order = [s for s in samples["sample"] if (cells["sample"] == s).any()]
-    step = settings["max_sample_panels"]
-    parts = [order[i:i + step] for i in range(0, len(order), step)]
-    panes = {f"part{k + 1}": static("metric_violins", plots.metric_violins(cells[cells["sample"].isin(part)], limits, settings)) for k, part in enumerate(parts)}
-    names_of_parts = [mn.magic_fill(LABEL["violins"], {"first": 1 + k * step, "last": k * step + len(part)})[0] for k, part in enumerate(parts)]
-    display(mn.magic_tabs(panes, labels=names_of_parts, nav="samples", conv=conv, label=LABEL["violins_nav"]) if len(parts) > 1 else panes["part1"])
-else:
-    display(nothing)
+static_by_page("metric_violins", lambda names: plots.metric_violins(cells, limits, settings, names))
 ```
 
 ```{python}
@@ -222,7 +247,7 @@ else:
 
 ```{python}
 #| label: counts-genes
-static("counts_genes", plots.counts_against_genes(cells, settings)) if mn.magic_artifacts(qc, "counts_genes") else nothing
+static_by_page("counts_genes", lambda names: plots.counts_against_genes(cells, settings, names))
 ```
 
 ## Ambient RNA
@@ -269,7 +294,7 @@ both("doublet_rates", rates, plots.doublet_rates(doublets, settings))
 
 ```{python}
 #| label: doublet-scores
-static("doublet_scores", plots.doublet_scores(cells, settings)) if mn.magic_artifacts(qc, "doublet_scores") else nothing
+static_by_page("doublet_scores", lambda names: plots.doublet_scores(cells, settings, names))
 ```
 
 ```{python}
@@ -293,14 +318,20 @@ text("embedding")
 
 ```{python}
 #| label: embedding
+def composition(page, names):
+    """The clusters of a page of samples, interactive and static; static alone where no sample has clusters."""
+    clusters = table["clusters"]
+    drawn = clusters if names is None else clusters[clusters["sample"].isin(names)]
+    figure = plots.clusters(clusters, settings, names)
+    return both("clusters", plots.clusters_interactive(drawn, settings), figure, page) if len(drawn) else static("clusters", figure, page)
+
+
 panes = {}
 if mn.magic_artifacts(qc, "embedding_state"):
-    panes["state"] = static("embedding_state", plots.embedding_state(cells, settings))
-    panes["clusters"] = static("embedding_clusters", plots.embedding_clusters(cells, settings, seed))
+    panes["state"] = static_by_page("embedding_state", lambda names: plots.embedding_state(cells, settings, names), sub=True)
+    panes["clusters"] = static_by_page("embedding_clusters", lambda names: plots.embedding_clusters(cells, settings, seed, names), sub=True)
 if mn.magic_artifacts(qc, "clusters", formats="png"):
-    # the same samples as the static figure
-    drawn = table["clusters"][table["clusters"]["sample"].isin(plots.panel_samples(dict.fromkeys(table["clusters"]["sample"]), settings))]
-    panes["composition"] = both("clusters", plots.clusters_interactive(drawn, settings), plots.clusters(table["clusters"], settings))
+    panes["composition"] = by_page("clusters", composition, sub=True)
 if "markers" in table and len(table["markers"]):
     def marker_view(markers):
         percent_in, percent_out = (100 * markers[c].astype(float) for c in ("pct_in", "pct_out"))

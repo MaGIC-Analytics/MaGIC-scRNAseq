@@ -213,7 +213,7 @@ custom_data:
     section_name: "Cell quality control"
     description: >
       Cells of each sample before and after the quality control: called by the aligner, passing
-      every gate (counts, genes and the shares of mitochondrial, ribosomal and haemoglobin
+      every gate (counts, genes and the shares of mitochondrial, ribosomal and hemoglobin
       counts) and kept (with <code>--doublet_action filter</code>, without the consensus
       doublets). The bundle in <code>secondary/</code> holds the limits, the losses at every gate
       and the figures.
@@ -291,6 +291,11 @@ custom_data:
       panels_drawn:
         title: "Panels drawn"
         description: "Whether the figures with a panel per sample show this one"
+        hidden: true
+      panel_page:
+        title: "Panel page"
+        description: "The page of the figures with a panel per sample that shows this one"
+        format: "{:,.0f}"
         hidden: true
 
 sp:
