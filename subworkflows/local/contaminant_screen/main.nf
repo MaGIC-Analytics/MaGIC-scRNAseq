@@ -224,5 +224,6 @@ workflow CONTAMINANT_SCREEN {
     bracken_report   = BRACKEN_BRACKEN.out.reports // channel: [ meta, <id>.tsv ]
     multiqc_files    = ch_multiqc_files            // channel: path, one Kraken-type report per screened library
     screen_mqc       = ch_screen_mqc               // channel: path, the screening table and the General Statistics file (custom content)
+    screen_table     = KRAKEN_SCREEN_TABLE.out.mqc.map { _meta, screening, _library -> screening } // channel: path, the screening table alone; at most one item
     krona_html       = KRONA_SAMPLE.out.html.mix(KRONA_COMBINED.out.html) // channel: [ meta, html ], <id>.krona.html per library and kraken2_krona.html
 }

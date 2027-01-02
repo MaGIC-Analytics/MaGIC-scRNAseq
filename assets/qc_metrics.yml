@@ -1,0 +1,181 @@
+# The QC figures of pipeline_info/magic_summary.json: what each one is made of, its words, and the
+# values it is judged by. Every entry of `cohort_metrics` is a figure of the whole run; every entry of
+# `sample_metrics` is a figure of one sample.
+#
+# sample_metrics
+#   key         the key in samples[].metrics
+#   label       what it is, in words
+#   source      where it is read: qc_summary (a field of the sample's QC summary, a dot between two
+#               levels), capture_metrics (a figure of the aligner; the first of the listed names that the
+#               capture has, because STARsolo and Cell Ranger name them differently) or ambient (the
+#               counts before and after ambient removal)
+#   field       the field or the names; `over` is the field it is divided by
+#   scale       a factor (100 turns a fraction into percent)
+#   needs       doublet_consensus: null unless the doublet callers gave a consensus in every capture
+#   unit        cells, genes, umis, reads, percent or score
+#   judged_by   the cohort metric whose pass and warn values judge the sample as well; the result is the
+#               flag of the same key in samples[].flags
+#   The seven kraken_* figures of the contaminant screen are added to these where the screen ran.
+#
+# cohort_metrics
+#   key         the key in notice_metrics, and in the file of --qc_thresholds_json
+#   label       printed beside the value, at most 40 characters
+#   source      the sample metric it is made of; null for a figure no step of this version gives
+#   summary     sum; median (of the samples' values); pooled (the sum of the parts over the sum of the wholes)
+#   samples     retained (without the samples dropped by the cell QC) or all
+#   unit        as above
+#   direction   min: higher is better; max: lower is better
+#   thresholds  by --assay_type: pass up to the value, warn up to the next, fail beyond; null: not judged
+#   in_notice   whether it is among the headline figures (notice_metrics, at most 10)
+
+sample_metrics:
+  - key: "cells_called"
+    label: "Cells called"
+    source: "qc_summary"
+    field: "cells.called"
+    unit: "cells"
+  - key: "cells_kept"
+    label: "Cells kept"
+    source: "qc_summary"
+    field: "cells.kept"
+    unit: "cells"
+    judged_by: "cells_per_sample_median"
+  - key: "genes_per_cell"
+    label: "Genes per kept cell (median)"
+    source: "qc_summary"
+    field: "medians.kept.n_genes"
+    unit: "genes"
+    judged_by: "genes_per_cell_median"
+  - key: "umis_per_cell"
+    label: "UMIs per kept cell (median)"
+    source: "qc_summary"
+    field: "medians.kept.n_counts"
+    unit: "umis"
+    judged_by: "umis_per_cell_median"
+  # Of the called cells: the cell filter caps the kept ones at the value where a fail would begin
+  - key: "mitochondrial_share"
+    label: "Mitochondrial share of the called cells (median)"
+    source: "qc_summary"
+    field: "medians.called.pct_counts_mito"
+    unit: "percent"
+    judged_by: "mito_pct_median"
+  - key: "doublet_share"
+    label: "Consensus doublets among the called cells"
+    source: "qc_summary"
+    field: "cells.consensus_doublets"
+    over: "cells.called"
+    scale: 100
+    needs: "doublet_consensus"
+    unit: "percent"
+    judged_by: "doublet_pct_overall"
+  - key: "ambient_removed_share"
+    label: "Counts removed as ambient RNA"
+    source: "ambient"
+    scale: 100
+    unit: "percent"
+  - key: "reads"
+    label: "Reads"
+    source: "capture_metrics"
+    field: ["number_of_reads"]
+    unit: "reads"
+  - key: "valid_barcode_share"
+    label: "Reads with a valid barcode"
+    source: "capture_metrics"
+    field: ["reads_with_valid_barcodes", "valid_barcodes"]
+    scale: 100
+    unit: "percent"
+  - key: "mapped_share"
+    label: "Reads mapped to the genome"
+    source: "capture_metrics"
+    field: ["reads_mapped_to_genome_unique_multiple", "mapped_to_genome"]
+    scale: 100
+    unit: "percent"
+  - key: "reads_in_cells_share"
+    label: "Uniquely or confidently mapped reads that are in cells"
+    source: "capture_metrics"
+    field: ["fraction_of_unique_reads_in_cells", "confidently_mapped_reads_in_cells"]
+    scale: 100
+    unit: "percent"
+  - key: "sequencing_saturation"
+    label: "Sequencing saturation"
+    source: "capture_metrics"
+    field: ["sequencing_saturation"]
+    scale: 100
+    unit: "percent"
+
+cohort_metrics:
+  - key: "total_retained_singlets"
+    label: "Cells kept"
+    source: "cells_kept"
+    summary: "sum"
+    samples: "retained"
+    unit: "cells"
+    direction: "min"
+    thresholds:
+      scrna: { pass: 1, warn: 1 }
+      snrna: { pass: 1, warn: 1 }
+    in_notice: true
+  - key: "cells_per_sample_median"
+    label: "Cells per sample (median)"
+    source: "cells_kept"
+    summary: "median"
+    samples: "retained"
+    unit: "cells"
+    direction: "min"
+    thresholds:
+      scrna: { pass: 1000, warn: 500 }
+      snrna: { pass: 1000, warn: 500 }
+    in_notice: true
+  - key: "genes_per_cell_median"
+    label: "Genes per cell (median)"
+    source: "genes_per_cell"
+    summary: "median"
+    samples: "retained"
+    unit: "genes"
+    direction: "min"
+    thresholds:
+      scrna: { pass: 1000, warn: 500 }
+      snrna: { pass: 1000, warn: 500 }
+    in_notice: true
+  - key: "umis_per_cell_median"
+    label: "UMIs per cell (median)"
+    source: "umis_per_cell"
+    summary: "median"
+    samples: "retained"
+    unit: "umis"
+    direction: "min"
+    thresholds:
+      scrna: { pass: 2000, warn: 1000 }
+      snrna: { pass: 2000, warn: 1000 }
+    in_notice: true
+  - key: "mito_pct_median"
+    label: "Mitochondrial share, called cells"
+    source: "mitochondrial_share"
+    summary: "median"
+    samples: "retained"
+    unit: "percent"
+    direction: "max"
+    thresholds:
+      scrna: { pass: 10, warn: 20 }
+      snrna: { pass: 1, warn: 2 }
+    in_notice: true
+  - key: "doublet_pct_overall"
+    label: "Doublets"
+    source: "doublet_share"
+    summary: "pooled"
+    samples: "all"
+    unit: "percent"
+    direction: "max"
+    thresholds:
+      scrna: { pass: 12, warn: 20 }
+      snrna: { pass: 12, warn: 20 }
+    in_notice: true
+  - key: "scib_composite_score"
+    label: "Integration score"
+    source: null
+    summary: null
+    samples: "retained"
+    unit: "score"
+    direction: "min"
+    thresholds: null
+    in_notice: true

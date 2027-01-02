@@ -462,7 +462,7 @@
                     "format": "file-path",
                     "exists": true,
                     "pattern": "^\\S+\\.json$",
-                    "description": "JSON file of per-sample QC thresholds that replace the run-wide values for the samples it names.",
+                    "description": "JSON file with other pass and warn values for the QC flags of the run summary (magic_summary.json), by metric: {\"genes_per_cell_median\": {\"pass\": 800, \"warn\": 400}}. They apply to the run and to each sample, and change no filter.",
                     "fa_icon": "far fa-file-code"
                 }
             }

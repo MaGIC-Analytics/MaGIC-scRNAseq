@@ -1,0 +1,124 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/meta-schema.json
+name: "summary_json"
+description: |
+  Writes `magic_summary.json`, a small, strictly sanitized summary of one single-cell analysis for
+  programs that announce or list runs: the status and the QC flags of every sample, up to ten headline
+  figures with their text ready to print, and the status of every module. Python standard library only.
+  The format is fixed by `assets/summary.schema.json` of the pipeline (version 2.0).
+
+  The figures, their labels and the values they are judged by are data: the pipeline reads them from
+  `assets/qc_metrics.yml`, which explains its fields, and gives them as `settings`. A figure is `pass`, `warn`
+  or `fail`, and `na` when it is missing or not judged. The figures of the run (`qc`, `notice_metrics`,
+  `cohort_summary`) count every sample; medians are those of the samples' medians, without the dropped
+  samples.
+
+  Flags of a sample: one per judged figure; `too_few_cells` (`fail`) for a dropped sample; and the
+  warnings of the `qc_doublets` manifest (`<code>:<capture or sample>[:<detail>]`) that
+  `settings.warning_codes` names, as `<code>` or `<code>_<detail>` with the value `warn`, on every
+  sample with cells in that capture. Codes of `settings.note_codes` are no flags; neither are codes in
+  neither list, which the task prints. `qc_status` is the worst flag (`fail` > `warn` > `na` > `pass`).
+
+  Modules: the status of a bundle's manifest, or `not_run`. A folder of `secondary/` without a dot in its
+  name is a group of bundles (`pseudobulk`, `subsets`), which has no manifest of its own; the group is `ok`
+  when one of its bundles is, else `empty` when one is, else `skipped`.
+
+  Sanitization: an ID must match `^[A-Za-z0-9_.-]{1,64}$` (a failing sample is left out and counted in
+  `omitted.sample_ids`); a taxon name is cut at 120 characters, must match
+  `^[A-Za-z0-9 _.:()\[\]/+-]{1,120}$` and must not start with `/`, `.` or `~` nor contain `..`, `//` or
+  `:/` (a failing name is replaced by `name_<n>` and counted in `omitted.names_replaced`); a number that is not
+  finite is null; no file path and no free text of a tool is copied.
+
+  Size: the file stays below 2 MiB. At most 1000 samples are listed; it is written without indentation
+  when it would be too large with it, and with fewer samples when it still is. Those with the worst
+  `qc_status` stay (ties by ID), and `omitted.samples` counts the others. The same inputs give the same
+  bytes.
+
+  Versions: this process runs after MultiQC in the pipeline, and MultiQC's input waits for the
+  pipeline-wide versions channel to close. The `versions` output is therefore a plain file output and
+  is deliberately NOT published on that channel; doing so would deadlock the run.
+
+  `ext.args`: `--pipeline_name` (default `magic-scrnaseq`), `--pipeline_version` (default unset, written
+  as null).
+keywords:
+  - single-cell
+  - scrna-seq
+  - summary
+  - quality control
+  - json
+tools:
+  - "python":
+      description: "Python programming language (standard library only)"
+      homepage: "https://www.python.org/"
+      documentation: "https://docs.python.org/3/"
+      tool_dev_url: "https://github.com/python/cpython"
+      licence: ["PSF-2.0"]
+      identifier: ""
+input:
+  - - meta:
+        type: map
+        description: |
+          Groovy Map with analysis-level information, e.g. `[ id:'PRJ042' ]`; `meta.id` is
+          written as `analysis_id`
+    - qc_summaries:
+        type: file
+        description: The summaries of `sc/qc`, one per sample (`[]` in a run without samples)
+        pattern: "*.qc_summary.json"
+        ontologies:
+          - edam: http://edamontology.org/format_3464 # JSON
+    - bundles:
+        type: directory
+        description: |
+          The bundles of the analysis and folders of bundles (`[]` for none); their `manifest.json` files
+          are read, and of `qc_doublets` the table `capture_metrics`
+    - sample_status:
+        type: file
+        description: |
+          The dropped samples (`pipeline_info/failed_samples.tsv`), of which the columns `sample` and
+          `reason` are read; `[]` for none
+        pattern: "*.tsv"
+        ontologies:
+          - edam: http://edamontology.org/format_3475 # TSV
+    - screen:
+        type: file
+        description: |
+          The screening table of KRAKEN_SCREEN_TABLE; `[]` when the contaminant screen did not run, and the
+          samples then have no `kraken_*` figure
+        pattern: "*_screening_mqc.json"
+        ontologies:
+          - edam: http://edamontology.org/format_3464 # JSON
+  - - group_names:
+        type: list
+        description: The group (`pseudobulk` or `subsets`) of each bundle of `group_bundles`, in the same order; `[]` for none
+    - group_bundles:
+        type: directory
+        description: Bundles of a group, given one by one; `[]` for none
+  - settings:
+      type: map
+      description: |
+        What the pipeline knows beside the files (`summarySettings()`): `entry_mode`, `assay_type`,
+        `sample_metrics`, `cohort_metrics`, `reports_expected`, `not_run` (module to the reason why it has no
+        bundle), `warning_codes`, `note_codes`, `reasons` and `module_reasons` (words for a status reason)
+output:
+  json:
+    - - meta:
+          type: map
+          description: Groovy Map with analysis-level information
+      - "${prefix}.json":
+          type: file
+          description: The summary (`magic_summary.json` once published), ASCII JSON
+          pattern: "*.json"
+          ontologies:
+            - edam: http://edamontology.org/format_3464 # JSON
+  versions:
+    - versions.yml:
+        type: file
+        description: |
+          YAML file containing the Python version; a plain output only (see the description:
+          the process runs after MultiQC)
+        pattern: "versions.yml"
+        ontologies:
+          - edam: http://edamontology.org/format_3750 # YAML
+authors:
+  - "@MaGIC-Analytics"
+maintainers:
+  - "@MaGIC-Analytics"

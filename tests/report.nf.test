@@ -49,6 +49,10 @@ nextflow_pipeline {
                 // The version of the pipeline reaches the pages through their params files
                 { stages.each { stage -> assert new File(secondary, "notebooks/${stage}.params.yml").readLines().contains("\"pipeline_version\": \"${version}\"".toString()) } },
                 { assert ReportPages.page(secondary, '00_summary').contains("Pipeline ${version}</p>") },
+                // The run summary has the numbers of the Overview page
+                { assert RunSummary.of(outdir).with { s ->
+                    [ s.sample_count, s.cohort_summary.total_cells_raw, s.cohort_summary.total_cells_retained ] == shown['00_summary'].with { n -> [ n.samples, n.cells_called, n.cells_kept ] } &&
+                        s.qc.n_dropped == 1 && s.reports_expected == [ 'multiqc/multiqc_report.html', 'secondary/report/index.html' ] } },
                 { assert new File(outdir, 'pipeline_info/magic_kernels.json').bytes == kernels.bytes },
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('quarto: ') }
             )
@@ -94,11 +98,15 @@ half.write_h5ad(path)
             assert ReportPages.page(flag_secondary, '00_summary').contains('consensus doublets were marked, but not removed')
             assert ReportPages.page(secondary, '00_summary').contains('consensus doublets were removed')
 
+            // The marked doublets are among the cells kept in the run summary as on the Overview page
+            assert RunSummary.of("${outputDir}/../flag").cohort_summary.total_cells_retained == ReportPages.numbers(ReportPages.page(flag_secondary, '00_summary')).cells_kept
+
             // --skip_report: the same run without notebooks and report, and nothing else changes
             def without = again('without', [ skip_report: true ])
             def published = { folder -> QcBundle.tree(folder).findAll { name -> !name.startsWith('pipeline_info/') && !name.startsWith('multiqc/') } }
             assertAll(
-                { assert without.status == 0 && NextRun.processes(without, 'COMPLETED') == [ 'MULTIQC' ] },
+                { assert without.status == 0 && NextRun.processes(without, 'COMPLETED') == [ 'MULTIQC', 'SUMMARY_JSON' ] },
+                { assert RunSummary.of("${outputDir}/../without").reports_expected == [ 'multiqc/multiqc_report.html' ] },
                 { assert !without.tasks.any { task -> task.name =~ /STAGE_SC_CORE|QUARTO_ASSEMBLE/ } },
                 { assert published("${outputDir}/../without") == published(outdir).findAll { name -> !(name =~ /^secondary\/(notebooks|report)\//) } },
                 { assert new File("${outputDir}/../without/multiqc/multiqc_report.html").isFile() && new File("${outputDir}/../without/pipeline_info/magic_kernels.json").bytes == kernels.bytes },

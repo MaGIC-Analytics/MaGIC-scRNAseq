@@ -1,0 +1,93 @@
+// The run summary (pipeline_info/magic_summary.json) where other pipeline tests do not look at it: other
+// thresholds, and a run from an .h5ad file. Without stub; the delivery is 12 synthetic cells.
+// tests/default.nf.test, read_qc, matrix_deliveries, report and workstation have the other entry modes, the
+// contaminant screen and dropped samples. pipeline_info/ holds the versions.yml content.
+nextflow_pipeline {
+
+    name "Test the run summary"
+    script "../main.nf"
+    tag "pipeline"
+    tag "run_summary"
+
+    def table = { Object dir -> FixtureTables.write('one_table.csv', [ 'sample,format,filtered_matrix,chemistry', 'PRJ042_S02,10x_mtx,matrices/PRJ042_S02_filtered_feature_bc_matrix,10x_3p' ], dir) }
+
+    test("--qc_thresholds_json changes the flags of the run and of its sample, and nothing else") {
+        when {
+            params {
+                outdir               = "$outputDir"
+                skip_report          = true
+                input                = null
+                input_matrices       = table(outputDir)
+                min_cells_per_sample = 1
+                qc_min_genes         = 1
+                qc_min_counts        = 1
+                qc_max_mito          = 100
+                qc_max_hb            = 100
+            }
+        }
+        then {
+            assert workflow.success
+            def outdir = new File(params.outdir)
+            def file = SummaryInputs.write("${outputDir}/../tables", 'thresholds.json', [ cells_per_sample_median: [ pass: 12, warn: 1 ], genes_per_cell_median: [ warn: 1 ] ])
+            def other_dir = "${outputDir}/../other".toString()
+            def other = NextRun.launch(outputDir, 'other', [ resume: true, params: [ qc_thresholds_json: file.canonicalPath, outdir: other_dir ] ])
+            def before = RunSummary.of(outdir)
+            def after = RunSummary.of(other_dir)
+            def flags = { Map s -> s.samples[0].flags.subMap([ 'cells_kept', 'genes_per_cell', 'umis_per_cell' ]) }
+            def kept = QcBundle.table(outdir, 'samples')[0].cells_kept.toInteger()
+            assertAll(
+                { assert before.entry_mode == 'matrices' && before.assay_type == 'scrna' && before.sample_count == 1 },
+                { assert before.reports_expected == [ 'multiqc/multiqc_report.html' ] },
+                { assert before.samples[0].metrics.every { m -> !m.key.startsWith('kraken_') } },
+                { assert flags(before) == [ cells_kept: 'fail', genes_per_cell: 'fail', umis_per_cell: 'fail' ] },
+                { assert other.status == 0 && NextRun.processes(other, 'COMPLETED') == [ 'MULTIQC', 'SUMMARY_JSON' ] },
+                { assert flags(after) == [ cells_kept: kept == 12 ? 'pass' : 'warn', genes_per_cell: 'warn', umis_per_cell: 'fail' ] },
+                { assert RunSummary.notice(after).genes_per_cell_median == [ RunSummary.notice(before).genes_per_cell_median[0], 'warn' ] },
+                { assert before.samples[0].metrics.collect { m -> m.value } == after.samples[0].metrics.collect { m -> m.value } && before.cohort_summary == after.cohort_summary },
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+
+    test("--qc_thresholds_json with an unknown metric stops the run at start-up") {
+        when {
+            params {
+                outdir             = "$outputDir"
+                skip_report        = true
+                input              = null
+                input_matrices     = table(outputDir)
+                qc_thresholds_json = SummaryInputs.write("${outputDir}/../tables", 'thresholds.json', [ genes_per_cel_median: [ pass: 800 ], mito_pct_median: [ warn: 5 ] ]).canonicalPath
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().size() == 0
+            def problems = StartupProblems.of(workflow.stderr)
+            assert problems.size() == 2
+            assert problems[0].startsWith("--qc_thresholds_json: 'genes_per_cel_median' is not a metric with thresholds; these are total_retained_singlets, ")
+            assert problems[1] == '--qc_thresholds_json: mito_pct_median: warn (5) is below pass (10), but lower is better'
+        }
+    }
+
+    test("--input_h5ad: a summary without samples") {
+        when {
+            params {
+                outdir     = "$outputDir"
+                input      = null
+                input_h5ad = FixtureTables.path('matrices/PRJ042_S04.h5ad')
+                assay_type = 'snrna'
+            }
+        }
+        then {
+            assert workflow.success
+            def summary = RunSummary.of(params.outdir)
+            assertAll(
+                { assert summary.entry_mode == 'h5ad' && summary.assay_type == 'snrna' && summary.sample_count == 0 },
+                { assert summary.modules.values().every { m -> m.status == 'not_run' } && summary.modules.qc_doublets.reason == 'a run from an .h5ad file has no quality control step' },
+                { assert summary.reports_expected == [ 'multiqc/multiqc_report.html' ] },
+                { assert RunSummary.notice(summary).total_retained_singlets == [ 'no data', 'na' ] },
+                { assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile() }
+            )
+        }
+    }
+}

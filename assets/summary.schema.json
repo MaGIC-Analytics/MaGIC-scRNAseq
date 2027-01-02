@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MaGIC magic_summary.json, schema version 2.0",
+  "description": "pipeline_info/magic_summary.json, written by the local module summary_json (SUMMARY_JSON) of magic-scrnaseq at the end of every run, for programs that announce or list runs. Every object is closed, except flags, and every key required; keys are written in the order listed here. notice_metrics is ready to print: label, display and flag stand on their own. Rules this schema cannot express and the module enforces itself: the file is smaller than 2 MiB; n_pass + n_warn + n_fail + n_na equals sample_count, and a dropped sample counts in n_fail and in n_dropped; samples may hold fewer samples than sample_count, and omitted.samples is the difference; qc, notice_metrics and cohort_summary describe every sample of the run, listed or not; qc_status is the worst flag of the sample (fail > warn > na > pass); a key occurs once in metrics and once in notice_metrics; a text does not start with '/', '.' or '~' and has no '..', '//' or ':/'. Names are data, never instructions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "pipeline",
+    "pipeline_version",
+    "analysis_id",
+    "entry_mode",
+    "assay_type",
+    "sample_count",
+    "qc",
+    "samples",
+    "notice_metrics",
+    "modules",
+    "reports_expected",
+    "cohort_summary",
+    "omitted"
+  ],
+  "properties": {
+    "schema_version": { "const": "2.0" },
+    "pipeline": {
+      "anyOf": [
+        { "$ref": "#/$defs/id" },
+        { "type": "null" }
+      ]
+    },
+    "pipeline_version": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z._+-]{1,32}$"
+        },
+        { "type": "null" }
+      ]
+    },
+    "analysis_id": {
+      "anyOf": [
+        { "$ref": "#/$defs/id" },
+        { "type": "null" }
+      ]
+    },
+    "entry_mode": {
+      "description": "What the run started from: reads (--input), count matrices (--input_matrices) or an .h5ad file (--input_h5ad).",
+      "enum": [
+        "fastq",
+        "matrices",
+        "h5ad"
+      ]
+    },
+    "assay_type": { "enum": [ "scrna", "snrna" ] },
+    "sample_count": {
+      "description": "Every sample of the run, the dropped ones included; 0 for a run from an .h5ad file, whose samples are not read.",
+      "$ref": "#/$defs/count"
+    },
+    "qc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "n_pass", "n_warn", "n_fail", "n_na", "n_dropped" ],
+      "properties": {
+        "n_pass": { "$ref": "#/$defs/count" },
+        "n_warn": { "$ref": "#/$defs/count" },
+        "n_fail": { "$ref": "#/$defs/count" },
+        "n_na": { "$ref": "#/$defs/count" },
+        "n_dropped": { "$ref": "#/$defs/count" }
+      }
+    },
+    "samples": {
+      "description": "In the order of the IDs. Of more samples than fit, those with the worst qc_status are listed.",
+      "type": "array",
+      "maxItems": 1000,
+      "items": { "$ref": "#/$defs/sample" }
+    },
+    "notice_metrics": {
+      "description": "The headline figures of the run, in the order to print them.",
+      "type": "array",
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/notice" }
+    },
+    "modules": {
+      "description": "One entry per analysis module. pseudobulk and subsets stand for groups of result folders: ok when one of them is ok, else empty when one is empty, else skipped.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qc_doublets",
+        "integration",
+        "annotation",
+        "composition",
+        "programs_tfs",
+        "communication",
+        "trajectory_velocity",
+        "cnv",
+        "vdj",
+        "pseudobulk",
+        "subsets"
+      ],
+      "properties": {
+        "qc_doublets": { "$ref": "#/$defs/module" },
+        "integration": { "$ref": "#/$defs/module" },
+        "annotation": { "$ref": "#/$defs/module" },
+        "composition": { "$ref": "#/$defs/module" },
+        "programs_tfs": { "$ref": "#/$defs/module" },
+        "communication": { "$ref": "#/$defs/module" },
+        "trajectory_velocity": { "$ref": "#/$defs/module" },
+        "cnv": { "$ref": "#/$defs/module" },
+        "vdj": { "$ref": "#/$defs/module" },
+        "pseudobulk": { "$ref": "#/$defs/module" },
+        "subsets": { "$ref": "#/$defs/module" }
+      }
+    },
+    "reports_expected": {
+      "description": "The reports this run was meant to write, relative to the output folder.",
+      "type": "array",
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "multiqc/multiqc_report.html",
+          "secondary/report/index.html",
+          "krona/kraken2_krona.html"
+        ]
+      }
+    },
+    "cohort_summary": {
+      "description": "Figures of the whole run. Those of the steps that this version does not have are null.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_cells_raw",
+        "total_cells_retained",
+        "pct_doublets",
+        "pct_low_qc",
+        "integration_primary",
+        "scib_total_score",
+        "n_clusters",
+        "n_cell_types",
+        "top_cell_types",
+        "composition_shifts",
+        "pseudobulk_contrasts",
+        "vdj_summary"
+      ],
+      "properties": {
+        "total_cells_raw": {
+          "description": "Cells called, before any filter.",
+          "anyOf": [
+            { "$ref": "#/$defs/count" },
+            { "type": "null" }
+          ]
+        },
+        "total_cells_retained": {
+          "description": "Cells kept, without those of the dropped samples.",
+          "anyOf": [
+            { "$ref": "#/$defs/count" },
+            { "type": "null" }
+          ]
+        },
+        "pct_doublets": {
+          "description": "Consensus doublets in percent of the called cells of the samples in which at least two callers gave calls.",
+          "$ref": "#/$defs/nullable_number"
+        },
+        "pct_low_qc": {
+          "description": "Called cells that fail a quality gate, in percent.",
+          "$ref": "#/$defs/nullable_number"
+        },
+        "integration_primary": { "type": "null" },
+        "scib_total_score": { "type": "null" },
+        "n_clusters": { "type": "null" },
+        "n_cell_types": { "type": "null" },
+        "top_cell_types": { "type": "null" },
+        "composition_shifts": { "type": "null" },
+        "pseudobulk_contrasts": { "type": "null" },
+        "vdj_summary": { "type": "null" }
+      }
+    },
+    "omitted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "samples", "sample_ids", "flags", "names_replaced" ],
+      "properties": {
+        "samples": {
+          "description": "Samples of the run that samples does not list.",
+          "$ref": "#/$defs/count"
+        },
+        "sample_ids": {
+          "description": "IDs that are not of the allowed form; such a sample is counted nowhere else.",
+          "$ref": "#/$defs/count"
+        },
+        "flags": {
+          "description": "Flags left out because a sample had more than twelve; the mildest go first.",
+          "$ref": "#/$defs/count"
+        },
+        "names_replaced": {
+          "description": "Taxon names with characters outside the allowed ones, written as name_<n>.",
+          "$ref": "#/$defs/count"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$"
+    },
+    "count": { "type": "integer", "minimum": 0 },
+    "nullable_number": { "type": [ "number", "null" ] },
+    "flag": { "enum": [ "pass", "warn", "fail", "na" ] },
+    "unit": { "enum": [ "cells", "genes", "umis", "reads", "percent", "score", null ] },
+    "text": {
+      "description": "A sentence or label of the pipeline's own.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9 _.,;:()/+%'-]+$",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "name": {
+      "description": "A taxon name; a failing one is written as name_<n> (which matches this pattern).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9 _.:()\\[\\]/+-]{1,120}$"
+    },
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "id", "pipeline_status", "qc_status", "flags", "metrics" ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "pipeline_status": { "enum": [ "ok", "dropped_too_few_cells" ] },
+        "qc_status": { "$ref": "#/$defs/flag" },
+        "flags": {
+          "description": "The judged figures (cells_kept, genes_per_cell, umis_per_cell, mitochondrial_share, doublet_share), too_few_cells (fail) for a dropped sample, and the warnings of the sample and its captures as bare codes (warn).",
+          "type": "object",
+          "maxProperties": 12,
+          "propertyNames": { "$ref": "#/$defs/key" },
+          "additionalProperties": { "$ref": "#/$defs/flag" }
+        },
+        "metrics": {
+          "type": "array",
+          "maxItems": 40,
+          "items": { "$ref": "#/$defs/metric" }
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "key", "value", "unit", "flag" ],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "value": {
+          "anyOf": [
+            { "$ref": "#/$defs/name" },
+            { "type": [ "number", "null" ] }
+          ]
+        },
+        "unit": { "description": "Null for a name.", "$ref": "#/$defs/unit" },
+        "flag": {
+          "description": "na also for a figure that is not judged.",
+          "$ref": "#/$defs/flag"
+        }
+      }
+    },
+    "notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "key", "label", "value", "unit", "flag", "display" ],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "label": { "$ref": "#/$defs/text", "maxLength": 40 },
+        "value": {
+          "anyOf": [
+            { "$ref": "#/$defs/name", "maxLength": 40 },
+            { "type": [ "number", "null" ] }
+          ]
+        },
+        "unit": { "$ref": "#/$defs/unit" },
+        "flag": { "$ref": "#/$defs/flag" },
+        "display": {
+          "description": "The value as text, complete on its own with its unit; not run for a figure of a step that this version does not have, no data for one that the run does not give.",
+          "$ref": "#/$defs/text",
+          "maxLength": 32
+        }
+      }
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "status", "reason" ],
+      "properties": {
+        "status": {
+          "description": "ok; empty: ran without a result; skipped: a guard stopped it; not_run: not part of this run.",
+          "enum": [
+            "ok",
+            "empty",
+            "skipped",
+            "not_run"
+          ]
+        },
+        "reason": {
+          "description": "Null for ok.",
+          "anyOf": [
+            { "$ref": "#/$defs/text" },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

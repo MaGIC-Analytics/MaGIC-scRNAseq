@@ -11,6 +11,7 @@ include { QUARTO_STAGE as STAGE_SC_CORE      } from '../modules/magic/quarto/sta
 include { SC_INGEST as MAGIC_INGEST_MATRICES } from '../modules/magic/sc/ingest/main'
 include { SC_QC as MAGIC_SC_QC               } from '../modules/magic/sc/qc/main'
 include { SC_QCBUNDLE                        } from '../modules/magic/sc/qcbundle/main'
+include { SUMMARY_JSON                       } from '../modules/local/summary_json/main'
 include { UNTAR as UNTAR_KRAKEN_DB           } from '../modules/nf-core/untar/main'
 include { CALL_DOUBLETS                      } from '../subworkflows/local/call_doublets'
 include { CONTAMINANT_SCREEN                 } from '../subworkflows/local/contaminant_screen'
@@ -25,6 +26,7 @@ include { fastqcSampleNames                  } from '../subworkflows/local/utils
 include { joinCaptures                       } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { matrixSource                       } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { readJson                           } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { summarySettings                    } from '../subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { paramsSummaryMap                   } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc               } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML             } from '../subworkflows/nf-core/utils_nfcore_pipeline'
@@ -53,7 +55,7 @@ workflow SCRNASEQ {
     multiqc_config
     multiqc_logo
     outdir
-    analysis       // map: id (the analysis ID), species, ambient_method (text), create_bam (boolean: Cell Ranger writes a BAM), skip_report (boolean: no notebooks and no report)
+    analysis       // map: id (the analysis ID), species, ambient_method (text), create_bam (boolean: Cell Ranger writes a BAM), skip_report (boolean: no notebooks and no report), assay_type (text), entry_mode (fastq, matrices or h5ad), qc_metrics (map: qcMetrics())
 
     main:
 
@@ -76,6 +78,7 @@ workflow SCRNASEQ {
     def ch_exogenous_features  = channel.value(references.exogenous_features ? file(references.exogenous_features, checkIfExists: true) : []) // value: exogenous_features.txt or []
     def ch_fastqc_names        = channel.value([]) // value: MultiQC sample names of the FastQC reports, or []
     def ch_starsolo            = channel.empty()   // [ capture_meta, <id>.Solo.out, <id>.Log.final.out ]
+    def ch_screen              = channel.value([]) // value: the table of the contaminant screen (JSON), or []
     def ch_web_summary         = channel.empty()   // [ capture_meta, [ html, ... ] ]   Cell Ranger only
     // What the ingestion takes: [ capture_meta, source, matrix, raw matrix | [], velocity matrix | [], metrics.json | [] ]
     def ch_sources             = channel.empty()
@@ -137,6 +140,7 @@ workflow SCRNASEQ {
             ch_multiqc_files = ch_multiqc_files
                 .mix(CONTAMINANT_SCREEN.out.multiqc_files)
                 .mix(CONTAMINANT_SCREEN.out.screen_mqc)
+            ch_screen = CONTAMINANT_SCREEN.out.screen_table.ifEmpty([])
         }
 
         ch_capture_samples = ch_captures
@@ -404,6 +408,35 @@ workflow SCRNASEQ {
                 ]
             }
     )
+
+    //
+    // MODULE: pipeline_info/magic_summary.json, once at the end of every run, also when every sample was
+    // dropped and when there is none (a run from an .h5ad file). It reads the QC summaries, the bundles, the
+    // dropped samples and the contaminant screen as the steps wrote them; of MultiQC it only awaits the
+    // end. Its versions.yml is not on the versions topic and nothing reads it: the topic has to close
+    // before MultiQC starts, so a process after MultiQC that emitted on it would deadlock the run.
+    // There is no bundle that belongs to a group (pseudobulk, subsets) yet.
+    //
+    SUMMARY_JSON(
+        MULTIQC.out.data
+            .map { _meta, _data -> [ [ id: analysis.id ] ] }
+            .combine(sortedFiles(MAGIC_SC_QC.out.summary))
+            .combine(sortedFiles(SC_QCBUNDLE.out.bundle))
+            .combine(sortedFiles(SC_QCBUNDLE.out.dropped))
+            .combine(ch_screen.map { table -> [ table ] }),
+        [ [], [] ],
+        summarySettings(
+            [
+                entry_mode: analysis.entry_mode,
+                assay_type: analysis.assay_type,
+                metrics: analysis.qc_metrics,
+                skip_kraken: read_qc.skip_kraken,
+                skip_report: analysis.skip_report
+            ],
+            file("${projectDir}/assets/notebooks/magic_conventions.yml", checkIfExists: true)
+        )
+    )
+
     emit:multiqc_report = MULTIQC.out.report.map { _meta, report -> [report] }.toList() // channel: /path/to/multiqc_report.html
     versions       = ch_versions                 // channel: [ path(versions.yml) ]
     samples        = ch_samples                  // channel: [ sample_meta, sample.h5ad ], every sample
@@ -414,6 +447,7 @@ workflow SCRNASEQ {
     vdj            = ch_vdj                      // channel: [ capture_meta, vdj_dir ]
     metrics        = ch_metrics                  // channel: [ capture_meta, metrics.json ]
     web_summary    = ch_web_summary              // channel: [ capture_meta, [ html, ... ] ]
+    summary        = SUMMARY_JSON.out.json       // channel: [ [ id: analysis ID ], <analysis ID>.json ]
     h5ad           = ch_h5ad                     // channel: [ meta, h5ad, vdj_h5mu | [], prot_h5ad | [] ]
     starsolo           = ch_starsolo             // channel: [ capture_meta, <id>.Solo.out, <id>.Log.final.out ], captures aligned with STARsolo
     genes              = ch_reference_genes      // value: genes.tsv, or [] without a reference preparation

@@ -56,6 +56,8 @@ output:
       description: Channel of bare paths, one Kraken-type report per screened library
   - screen_mqc:
       description: Channel of bare paths, the screening table (<prefix>_screening_mqc.json) and the General Statistics file (<prefix>_library_mqc.json) of KRAKEN_SCREEN_TABLE; empty when no library was screened
+  - screen_table:
+      description: The screening table alone (<prefix>_screening_mqc.json); nothing when no library was screened
   - krona_html:
       description: Channel [ meta, html ], one <id>.krona.html per screened library and kraken2_krona.html (meta [ id:'kraken2_krona' ]) for all of them; empty when no library was screened
 authors:

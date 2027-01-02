@@ -900,6 +900,96 @@ def readInputTables(pipeline_params) {
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS: the run summary (pipeline_info/magic_summary.json)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+//
+// The figures of the run summary for an assay type: assets/qc_metrics.yml with the pass and warn values
+// of that preset, and over them those of the --qc_thresholds_json file, { "<key>": { "pass": <number>,
+// "warn": <number> } } with either of the two. 'overrides' is the file's text, or null. Returns
+//   [ sample_metrics: [ map, ... ], cohort_metrics: [ map, ... ], problems: [ text, ... ] ]
+// where 'thresholds' of a cohort metric is [ pass: number, warn: number ] or null.
+//
+def qcMetrics(assay_type, overrides) {
+    def definitions = new org.yaml.snakeyaml.Yaml().load(file("${projectDir}/assets/qc_metrics.yml").text)
+    def problems    = []
+    def given       = [:]
+    if (overrides != null) {
+        try {
+            given = new groovy.json.JsonSlurperClassic().parseText(overrides)
+        } catch (Exception _error) {
+            given = null
+        }
+        if (!(given instanceof Map) || given.any { _key, values -> !(values instanceof Map) }) {
+            problems << 'the file is not a JSON object of the form { "<metric>": { "pass": <number>, "warn": <number> } }'
+            given = [:]
+        }
+    }
+    def known = definitions.cohort_metrics.collect { metric -> metric.key }
+    (given.keySet() - known).each { key ->
+        problems << "'${idText(key)}' is not a metric with thresholds; these are ${known.join(', ')}"
+    }
+    def cohort = definitions.cohort_metrics.collect { metric ->
+        def values = given.get(metric.key) ?: [:]
+        (values.keySet() - [ 'pass', 'warn' ]).each { name ->
+            problems << "${metric.key} has '${idText(name)}'; a metric takes pass and warn"
+        }
+        def wrong = [ 'pass', 'warn' ].findAll { name -> values.containsKey(name) && !(values[name] instanceof Number && Double.isFinite(values[name].toDouble())) }
+        wrong.each { name -> problems << "${metric.key}: ${name} is not a number" }
+        def limits = (metric.thresholds?.get(assay_type) ?: [:]) + (wrong ? [:] : values.subMap([ 'pass', 'warn' ].findAll { name -> values.containsKey(name) }))
+        if (limits.size() == 1) {
+            problems << "${metric.key} has no preset, so it needs both pass and warn"
+        } else if (limits && (metric.direction == 'max' ? limits.warn < limits.pass : limits.warn > limits.pass)) {
+            problems << "${metric.key}: warn (${limits.warn}) is ${metric.direction == 'max' ? 'below' : 'above'} pass (${limits.pass}), but ${metric.direction == 'max' ? 'lower' : 'higher'} is better"
+        }
+        metric + [ thresholds: limits ? [ pass: limits.pass, warn: limits.warn ] : null ]
+    }
+    return [ sample_metrics: definitions.sample_metrics, cohort_metrics: cohort, problems: problems ]
+}
+
+//
+// The same for the parameters of the run. A file that does not exist is a problem of its own in the start-up
+// checks and is left out here.
+//
+def resolvedQcMetrics(pipeline_params) {
+    def path = textValue(pipeline_params.qc_thresholds_json)
+    return qcMetrics(textValue(pipeline_params.assay_type) ?: 'scrna', path && pathExists(path) ? file(path).text : null)
+}
+
+//
+// What SUMMARY_JSON needs to know beside the files: the entry mode and assay type of the run, the
+// definitions of its figures, the reports it was meant to write, why a module has no result folder, and
+// from the conventions file which warning codes are warnings and which are notes, and the words for a reason.
+// 'run' is a map: entry_mode (fastq, matrices or h5ad), assay_type, metrics (qcMetrics()), skip_kraken and
+// skip_report (Booleans)
+//
+def summarySettings(run, conventions) {
+    def words   = new org.yaml.snakeyaml.Yaml().load(conventions.text).text
+    def classed = [ 'warning', 'note' ].collectEntries { type ->
+        [ (type): words.qc_warnings.values().findAll { box -> box.type == type }.collectMany { box -> box.codes } ]
+    }
+    def later = [ 'integration', 'annotation', 'composition', 'programs_tfs', 'communication', 'trajectory_velocity', 'cnv', 'vdj', 'pseudobulk', 'subsets' ]
+    return [
+        entry_mode: run.entry_mode,
+        assay_type: run.assay_type,
+        sample_metrics: run.metrics.sample_metrics,
+        cohort_metrics: run.metrics.cohort_metrics,
+        reports_expected: [ 'multiqc/multiqc_report.html' ] +
+            (run.entry_mode != 'h5ad' && !run.skip_report ? [ 'secondary/report/index.html' ] : []) +
+            (run.entry_mode == 'fastq' && !run.skip_kraken ? [ 'krona/kraken2_krona.html' ] : []),
+        not_run: later.collectEntries { key -> [ (key): 'not available in this version' ] } +
+            (run.entry_mode == 'h5ad' ? [ qc_doublets: 'a run from an .h5ad file has no quality control step' ] : [:]),
+        // A dropped sample has a flag of its own
+        warning_codes: classed.warning - 'sample_dropped',
+        note_codes: classed.note + 'sample_dropped',
+        reasons: words.status_reason,
+        module_reasons: words.module_note,
+    ]
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     FUNCTIONS: start-up checks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
@@ -1421,6 +1511,9 @@ def startupProblems(pipeline_params, tables) {
     used_paths.findAll { value, _source -> !pathExists(value) }.each { value, source ->
         errors << "${source} '${pathText(value)}' does not exist"
     }
+
+    // The thresholds of the run summary
+    resolvedQcMetrics(pipeline_params).problems.each { problem -> errors << "--qc_thresholds_json: ${problem}" }
 
     // The Kraken2 database holds Bracken's k-mer distribution for --bracken_read_length
     // (directory form only; an archive is checked after unpacking)

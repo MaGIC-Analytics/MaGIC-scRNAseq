@@ -91,6 +91,22 @@ nextflow_pipeline {
                 { assert !new File(outdir, 'multiqc/multiqc_data/multiqc_failed_samples_table.txt').exists() },
                 { assert new File(outdir, 'pipeline_info/failed_samples.tsv').readLines().size() == 1 && new File(outdir, 'pipeline_info/failed_samples.tsv').text.startsWith('sample\tstage\treason\t') }
             )
+            // The run summary. The fixture is far too small for the presets, and its verdicts say so
+            def summary = RunSummary.of(outdir)
+            def of_sample = RunSummary.figures(summary, 'PRJ043_S01')
+            assertAll(
+                { assert summary.entry_mode == 'fastq' && summary.analysis_id == 'magic_scrnaseq' && summary.samples.collect { s -> s.id } == samples },
+                { assert summary.qc == [ n_pass: 0, n_warn: 0, n_fail: 2, n_na: 0, n_dropped: 0 ] },
+                // Scrublet in SOLO's place is a note on the pages, so no flag
+                { assert summary.samples.every { s -> s.pipeline_status == 'ok' && s.flags.keySet() == [ 'cells_kept', 'genes_per_cell', 'umis_per_cell', 'mitochondrial_share', 'doublet_share' ] as Set } },
+                { samples.each { s -> assert RunSummary.figures(summary, s).cells_kept == rows[s].cells_kept.toInteger() } },
+                { assert of_sample.reads == 128061 && of_sample.valid_barcode_share > 99 && of_sample.mapped_share > 90 && of_sample.reads_in_cells_share > 90 && of_sample.ambient_removed_share > 0 },
+                { assert of_sample.containsKey('kraken_classified_pct') && of_sample.keySet().count { key -> key.startsWith('kraken_') } == 7 },
+                { assert summary.notice_metrics.collect { m -> m.key } == [ 'total_retained_singlets', 'cells_per_sample_median', 'genes_per_cell_median', 'umis_per_cell_median', 'mito_pct_median', 'doublet_pct_overall', 'scib_composite_score' ] },
+                { assert summary.reports_expected == [ 'multiqc/multiqc_report.html', 'secondary/report/index.html', 'krona/kraken2_krona.html' ] },
+                { assert summary.reports_expected.every { path -> new File(outdir, path).isFile() } },
+                { assert summary.modules.findAll { _name, m -> m.status != 'not_run' } == [ qc_doublets: [ status: 'ok', reason: null ] ] }
+            )
         }
     }
 }

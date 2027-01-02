@@ -77,6 +77,21 @@ nextflow_pipeline {
                 { assert QcBundle.manifest(dropped_dir).with { m -> m.status == 'skipped' && m.status_reason == 'too_few_cells' } },
                 { assert QcBundle.rows("${dropped_dir}/multiqc/multiqc_data/multiqc_failed_samples_table.txt").collect { row -> row.Sample } == samples }
             )
+            // The run summary of both runs
+            def summary = RunSummary.of(outdir)
+            def all_dropped = RunSummary.of(dropped_dir)
+            assertAll(
+                { assert summary.entry_mode == 'matrices' && summary.sample_count == 7 && summary.qc.n_dropped == 0 && summary.samples.every { s -> s.pipeline_status == 'ok' } },
+                // The step that had too few cells is a flag; a capture that never had a raw matrix is a note
+                { assert RunSummary.sample(summary, 'PRJ042_S01').flags.too_few_called_cells == 'warn' && !RunSummary.sample(summary, 'PRJ042_S02').flags.containsKey('too_few_called_cells') },
+                { assert summary.samples.every { s -> s.flags.fewer_than_two_doublet_callers == 'warn' && s.flags.doublet_share == 'na' } && RunSummary.notice(summary).doublet_pct_overall == [ 'no data', 'na' ] },
+                { assert summary.samples.every { s -> s.flags.keySet().every { key -> key ==~ /[a-z][a-z0-9_]*/ } } },
+                // A delivery has no figures of an aligner
+                { assert RunSummary.figures(summary, 'PRJ042_S01').subMap([ 'reads', 'mapped_share', 'sequencing_saturation' ]).values().every { v -> v == null } },
+                { assert all_dropped.qc == [ n_pass: 0, n_warn: 0, n_fail: 7, n_na: 0, n_dropped: 7 ] && all_dropped.samples.every { s -> s.pipeline_status == 'dropped_too_few_cells' && s.flags.too_few_cells == 'fail' } },
+                { assert all_dropped.modules.qc_doublets.status == 'skipped' && all_dropped.modules.qc_doublets.reason.contains('no sample kept enough cells') },
+                { assert RunSummary.notice(all_dropped).subMap([ 'total_retained_singlets', 'cells_per_sample_median' ]) == [ total_retained_singlets: [ '0 cells (0.0% kept)', 'fail' ], cells_per_sample_median: [ 'no data', 'na' ] ] }
+            )
         }
     }
 
@@ -107,6 +122,10 @@ nextflow_pipeline {
                 { assert 'sample_dropped:PRJ043_S31:too_few_cells' in warnings && 'no_called_cells:PRJ043_S31' in warnings },
                 { assert new File("${metaDir}/nextflow.log").text.contains("Sample 'PRJ043_S31' is dropped from the analysis (too_few_cells): 0 of 0 cells are kept") },
                 { assert QcBundle.rows(new File(outdir, 'multiqc/multiqc_data/multiqc_failed_samples_table.txt')).collect { row -> row.Sample } == [ 'PRJ043_S31' ] },
+                // In the run summary too, and the figures of the run are those of the other sample
+                { assert RunSummary.of(outdir).with { s ->
+                    s.qc.n_dropped == 1 && RunSummary.sample(s, 'PRJ043_S31').with { x -> x.pipeline_status == 'dropped_too_few_cells' && x.qc_status == 'fail' && x.flags.no_called_cells == 'warn' } &&
+                        s.cohort_summary.total_cells_retained == RunSummary.figures(s, 'PRJ043_S02').cells_kept } },
                 // The other one goes on
                 { assert QcBundle.table(outdir, 'samples').find { row -> row.sample == 'PRJ043_S02' }.with { row -> row.status == 'ok' && row.cells_kept.toInteger() >= 185 } },
                 { assert QcBundle.manifest(outdir).status == 'ok' },

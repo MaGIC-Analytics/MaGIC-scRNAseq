@@ -53,7 +53,7 @@ nextflow_pipeline {
                 { assert QcBundle.manifest("${outputDir}/../flag").params.doublet_action == 'flag' },
                 { assert floor.status == 0 },
                 { [ flag, floor ].each { run ->
-                    assert NextRun.processes(run, 'COMPLETED') == [ 'MAGIC_SC_QC', 'MULTIQC', 'SC_QCBUNDLE' ]
+                    assert NextRun.processes(run, 'COMPLETED') == [ 'MAGIC_SC_QC', 'MULTIQC', 'SC_QCBUNDLE', 'SUMMARY_JSON' ]
                     assert NextRun.processes(run, 'CACHED') == [ 'AMBIENT_SKIPPED', 'MAGIC_DOUBLETS_PY', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'SC_DOUBLETVOTE', 'SC_SAMPLES' ]
                 } },
                 // A limit that is given is an option, one that is not comes from the preset

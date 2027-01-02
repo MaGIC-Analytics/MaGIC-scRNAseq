@@ -9,7 +9,7 @@ nextflow_pipeline {
     tag "pipeline"
     tag "ambient_methods"
 
-    def after_ambient = [ 'MAGIC_SC_QC', 'MULTIQC', 'SC_QCBUNDLE', 'SC_SAMPLES' ]
+    def after_ambient = [ 'MAGIC_SC_QC', 'MULTIQC', 'SC_QCBUNDLE', 'SC_SAMPLES', 'SUMMARY_JSON' ]
     def before_ambient = [ 'MAGIC_DOUBLETS_PY', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'SC_DOUBLETVOTE' ]
     def ambient = { outdir -> QcBundle.table(outdir, 'ambient').collect { row -> [ row.capture_id, row.method, row.skipped, row.skip_reason, row.is_integer ] } }
 
@@ -36,6 +36,8 @@ nextflow_pipeline {
                 // with its raw counts, and the reason is in the bundle
                 { assert ambient(params.outdir) == [ [ 'PRJ043_S01', 'soupx', 'true', 'soupx_estimate_failed', '' ] ] },
                 { assert 'soupx_estimate_failed:PRJ043_S01' in QcBundle.manifest(params.outdir).warnings },
+                // It is a flag of the sample in the run summary; an ambient step that was switched off is none
+                { assert RunSummary.of(params.outdir).samples[0].flags.soupx_estimate_failed == 'warn' && !RunSummary.of(folder('none')).samples[0].flags.containsValue('warn') },
                 // decontX gives fractional counts, CellBender whole ones
                 { assert ambient(folder('decontx')) == [ [ 'PRJ043_S01', 'decontx', 'false', '', 'false' ] ] },
                 { assert ambient(folder('cellbender')) == [ [ 'PRJ043_S01', 'cellbender', 'false', '', 'true' ] ] },

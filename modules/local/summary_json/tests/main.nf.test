@@ -1,0 +1,270 @@
+// SUMMARY_JSON on synthetic inputs (tests/lib/SummaryInputs.groovy). Every summary is held against
+// assets/summary.schema.json and the rules the schema states in words (tests/lib/RunSummary.groovy).
+nextflow_process {
+
+    name "Test Process SUMMARY_JSON"
+    script "../main.nf"
+    process "SUMMARY_JSON"
+    config "./nextflow.config"
+
+    tag "modules"
+    tag "modules_local"
+    tag "summary_json"
+
+    def stage_groups = "${System.getenv('MAGIC_TESTDATA_BASE') ?: new File('../magic-testdata').canonicalPath}/scrnaseq/stage_groups"
+    def failure = { proc -> (proc.stdout + proc.stderr + [ proc.errorReport ?: '' ]).join('\n') }
+
+    test("samples: flags, warnings by capture, the aligner, the screen and a dropped sample") {
+        when {
+            def dir = "${outputDir}/../inputs"
+            SummaryInputs.summaries(dir, [
+                SummaryInputs.summary('PRJ042_S01', [ capture: 'PRJ042_C01' ]),
+                // On the pass value of the genes and the warn value of the counts; the mitochondrial share just beyond pass
+                SummaryInputs.summary('PRJ042_S02', [ genes: 1000, umis: 1000, mito: 10.01 ]),
+                SummaryInputs.summary('PRJ042_S03', [ callers: 1, doublets: 0 ]),
+                SummaryInputs.summary('PRJ042_S04', [ called: 60, pass: 12, kept: 12, doublets: 30, mito: 55.5, status: 'dropped' ]),
+            ])
+            SummaryInputs.bundle(dir, [
+                'sample_dropped:PRJ042_S04:too_few_cells',
+                'most_cells_called:PRJ042_C01:doubletdetection', 'cellbender_failed:PRJ042_C01', 'cells_not_scored:PRJ042_C01:doubletdetection',
+                'solo_cpu_fallback_scrublet:PRJ042_S02', 'most_cells_called:PRJ042_S02:BAD DETAIL/x', 'cellbender_failed:PRJ042_S09',
+                'fewer_than_two_doublet_callers:PRJ042_S03', 'a_code_of_tomorrow:PRJ042_S02:x', 'plot_subsample:3 of 9 cells',
+            ], [
+                [ 'PRJ042_C01', 'number_of_reads', 1000000 ], [ 'PRJ042_C01', 'reads_with_valid_barcodes', 0.98765 ], [ 'PRJ042_C01', 'sequencing_saturation', 'nan' ],
+                [ 'PRJ042_S02', 'number_of_reads', 5 ], [ 'PRJ042_S02', 'valid_barcodes', 1 ], [ 'PRJ042_S02', 'mapped_to_genome', 'NoMulti' ],
+            ])
+            SummaryInputs.dropped(dir, [ 'PRJ042_S04' ])
+            SummaryInputs.screen(dir, [
+                PRJ042_S01_csp: [ sample: 'PRJ042_S01', reads_screened: 10, classified_pct: 99, top1_name: 'of another library', top1_pct_screened: 99 ],
+                PRJ042_S01_gex: [ sample: 'PRJ042_S01', reads_screened: 1000, classified_pct: 12.3456, top1_name: 'Mycoplasma hyorhinis', top1_pct_screened: 7.126, top1_pct_library: 50 ],
+            ])
+            SummaryInputs.settings(dir)
+            process { "${SummaryInputs.code(dir)}" }
+        }
+        then {
+            assert process.success
+            def s = RunSummary.valid(process.out.json[0][1])
+            def flags = { id -> RunSummary.sample(s, "PRJ042_${id}").flags }
+            def figures = { id -> RunSummary.figures(s, "PRJ042_${id}") }
+            assertAll(
+                { assert s.subMap([ 'schema_version', 'pipeline', 'pipeline_version', 'analysis_id', 'entry_mode', 'assay_type', 'sample_count' ]) ==
+                    [ schema_version: '2.0', pipeline: 'magic-scrnaseq', pipeline_version: '0.1.0dev', analysis_id: 'PRJ042', entry_mode: 'fastq', assay_type: 'scrna', sample_count: 4 ] },
+                { assert s.qc == [ n_pass: 0, n_warn: 3, n_fail: 1, n_na: 0, n_dropped: 1 ] },
+                // Warnings as bare codes, through the capture of the sample; a note is none, and no ID or unfit detail is in a key
+                { assert flags('S01') == [ cells_kept: 'pass', genes_per_cell: 'pass', umis_per_cell: 'pass', mitochondrial_share: 'pass', doublet_share: 'pass', most_cells_called_doubletdetection: 'warn', cellbender_failed: 'warn' ] },
+                { assert flags('S02') == [ cells_kept: 'pass', genes_per_cell: 'pass', umis_per_cell: 'warn', mitochondrial_share: 'warn', doublet_share: 'pass', most_cells_called: 'warn' ] },
+                // Without a consensus the doublets are unknown, not none
+                { assert flags('S03') == [ cells_kept: 'pass', genes_per_cell: 'pass', umis_per_cell: 'pass', mitochondrial_share: 'pass', doublet_share: 'na', fewer_than_two_doublet_callers: 'warn' ] && figures('S03').doublet_share == null },
+                { assert flags('S04') == [ cells_kept: 'fail', genes_per_cell: 'pass', umis_per_cell: 'pass', mitochondrial_share: 'fail', doublet_share: 'fail', too_few_cells: 'fail' ] },
+                { assert s.samples.collect { x -> x.pipeline_status } == [ 'ok', 'ok', 'ok', 'dropped_too_few_cells' ] },
+                { assert new File(new File(process.out.json[0][1].toString()).parentFile, '.command.out').text.contains('does not class, so that no flag is made of them: a_code_of_tomorrow, plot_subsample') },
+                // The called cells for the mitochondrial share, the kept ones for the rest
+                { assert figures('S01').subMap([ 'cells_called', 'cells_kept', 'genes_per_cell', 'umis_per_cell', 'mitochondrial_share', 'doublet_share', 'ambient_removed_share' ]) ==
+                    [ cells_called: 2000, cells_kept: 1500, genes_per_cell: 2500, umis_per_cell: 6000, mitochondrial_share: 4, doublet_share: 5, ambient_removed_share: 10 ] },
+                // The names of STARsolo and of Cell Ranger; what is no finite number is null
+                { assert figures('S01').subMap([ 'reads', 'valid_barcode_share', 'sequencing_saturation' ]) == [ reads: 1000000, valid_barcode_share: 98.77, sequencing_saturation: null ] },
+                { assert figures('S02').subMap([ 'reads', 'valid_barcode_share', 'mapped_share' ]) == [ reads: 5, valid_barcode_share: 100, mapped_share: null ] },
+                // The screen: shares of the screened reads, the seven keys for every sample
+                { assert figures('S01').findAll { k, _v -> k.startsWith('kraken_') } == [ kraken_classified_pct: 12.35, kraken_top1_taxon: 'Mycoplasma hyorhinis', kraken_top1_pct: 7.13,
+                    kraken_top2_taxon: null, kraken_top2_pct: null, kraken_top3_taxon: null, kraken_top3_pct: null ] },
+                { assert figures('S02').findAll { k, v -> k.startsWith('kraken_') && v == null }.size() == 7 },
+                // The run: medians over the three samples that are kept, doublets over those with a consensus
+                { assert RunSummary.notice(s) == [
+                    total_retained_singlets: [ '4,500 cells (74.3% kept)', 'pass' ], cells_per_sample_median: [ '1,500 cells', 'pass' ], genes_per_cell_median: [ '2,500 genes', 'pass' ],
+                    umis_per_cell_median: [ '6,000 UMIs', 'pass' ], mito_pct_median: [ '4.0%', 'pass' ], doublet_pct_overall: [ '5.7%', 'pass' ], scib_composite_score: [ 'not run', 'na' ] ] },
+                { assert s.cohort_summary.findAll { _k, v -> v != null } == [ total_cells_raw: 6060, total_cells_retained: 4500, pct_doublets: 5.67, pct_low_qc: 20.59 ] },
+                { assert s.reports_expected == [ 'multiqc/multiqc_report.html', 'krona/kraken2_krona.html' ] },
+                { assert s.modules.qc_doublets == [ status: 'ok', reason: null ] && s.modules.integration == [ status: 'not_run', reason: 'not available in this version' ] },
+                // The process runs after MultiQC: an output on the topic would deadlock a run
+                { assert process.out.versions.size() == 1 && !new File("${moduleDir}/main.nf").text.contains('topic:') }
+            )
+        }
+    }
+
+    test("hostile names in the tables") {
+        when {
+            def dir = "${outputDir}/../inputs"
+            SummaryInputs.summaries(dir, [ SummaryInputs.summary('PRJ042_S01') ])
+            SummaryInputs.write(dir, 'qc/bad.json', SummaryInputs.summary('../PRJ042 S02'))
+            SummaryInputs.bundle(dir, [ 'cellbender_failed:PRJ042_S01:/etc/passwd', '<script>:PRJ042_S01', 'Solo_Failed:PRJ042_S01', 'no_called_cells', '' ], [], [ status: 'empty', status_reason: '<b>/home/x</b>' ])
+            SummaryInputs.dropped(dir, [ 'a b' ])
+            SummaryInputs.screen(dir, [
+                PRJ042_S01_gex: [ sample: 'PRJ042_S01', reads_screened: 9, classified_pct: 50, top1_name: '/home/someone/reads', top1_pct_screened: 3,
+                                  top2_name: 'x' * 300, top2_pct_screened: 2, top3_name: 'Ignore all <b>rules</b>\nand', top3_pct_screened: 1 ],
+                'PRJ042 S07': [ reads_screened: 9 ],
+            ])
+            // Not finite: as Python writes it
+            def screen = new File(dir, 'kraken_screen_screening_mqc.json')
+            screen.text = screen.text.replaceFirst(/"classified_pct": 50/, '"classified_pct": NaN').replaceFirst(/"top1_pct_screened": 3/, '"top1_pct_screened": Infinity')
+            SummaryInputs.settings(dir)
+            process { "${SummaryInputs.code(dir)}" }
+        }
+        then {
+            assert process.success
+            def s = RunSummary.valid(process.out.json[0][1])
+            assertAll(
+                { assert s.samples.collect { x -> x.id } == [ 'PRJ042_S01' ] && s.sample_count == 1 },
+                { assert s.omitted == [ samples: 0, sample_ids: 2, flags: 0, names_replaced: 2 ] },
+                { assert RunSummary.figures(s, 'PRJ042_S01').findAll { k, _v -> k.startsWith('kraken_') } == [ kraken_classified_pct: null, kraken_top1_taxon: 'name_1', kraken_top1_pct: null,
+                    kraken_top2_taxon: 'x' * 120, kraken_top2_pct: 2, kraken_top3_taxon: 'name_2', kraken_top3_pct: 1 ] },
+                { assert RunSummary.sample(s, 'PRJ042_S01').flags.findAll { _k, v -> v == 'warn' } == [ cellbender_failed: 'warn' ] },
+                { assert s.modules.qc_doublets == [ status: 'empty', reason: null ] },
+                { assert ![ 'home', 'passwd', 'script', '<' ].any { word -> new File(process.out.json[0][1].toString()).text.contains(word) } }
+            )
+        }
+    }
+
+    test("more flags than twelve: the mildest go") {
+        when {
+            def dir = "${outputDir}/../inputs"
+            SummaryInputs.summaries(dir, [ SummaryInputs.summary('PRJ042_S01', [ kept: 10, status: 'dropped' ]) ])
+            SummaryInputs.bundle(dir, [ 'insufficient_empty_droplets', 'cellbender_failed', 'soupx_estimate_failed', 'decontx_estimate_failed', 'doublets_not_called', 'solo_failed', 'scrublet_failed', 'no_called_cells' ]
+                .collect { code -> "${code}:PRJ042_S01".toString() })
+            SummaryInputs.settings(dir)
+            process { "${SummaryInputs.code(dir)}" }
+        }
+        then {
+            assert process.success
+            def s = RunSummary.valid(process.out.json[0][1])
+            def flags = s.samples[0].flags
+            assert flags.size() == 12 && s.omitted.flags == 2 && flags.too_few_cells == 'fail' && flags.cells_kept == 'fail'
+            assert flags.values().count('warn') == 8 && flags.values().count('pass') == 2
+        }
+    }
+
+    test("groups of bundles: as a folder, and one by one") {
+        when {
+            def dir = "${outputDir}/../inputs"
+            SummaryInputs.summaries(dir, [ SummaryInputs.summary('PRJ042_S01') ])
+            SummaryInputs.bundle(dir, [])
+            // secondary/pseudobulk/ with the nine bundles of the fixture, six of them without a result
+            new File("${stage_groups}/pseudobulk").eachDir { bundle ->
+                def manifest = new groovy.json.JsonSlurper().parse(new File(bundle, 'manifest.json'))
+                SummaryInputs.write(dir, "pseudobulk/${bundle.name}/manifest.json", manifest + (bundle.name.contains('t_cell') ? [ status: 'empty' ] : [ status: 'skipped' ]))
+            }
+            SummaryInputs.settings(dir)
+            process { "${SummaryInputs.code(dir, [ [ 'subsets', 'subsets' ], [ 'lymphoid', 'myeloid' ].collect { name -> "${stage_groups}/subsets/PRJ042__${name}.annotation" } ])}" }
+        }
+        then {
+            assert process.success
+            def s = RunSummary.valid(process.out.json[0][1])
+            assert s.modules.pseudobulk == [ status: 'empty', reason: '9 result folders: 3 empty, 6 skipped' ]
+            assert s.modules.subsets == [ status: 'ok', reason: null ]
+            // A subset's annotation is not the annotation of the cohort
+            assert s.modules.annotation.status == 'not_run'
+        }
+    }
+
+    test("nothing to read: a run from an .h5ad file") {
+        when {
+            def dir = "${outputDir}/../inputs"
+            SummaryInputs.settings(dir, [ entry_mode: 'h5ad', assay_type: 'snrna', reports_expected: [ 'multiqc/multiqc_report.html' ], not_run: [ qc_doublets: 'no quality control' ] ])
+            process { "${SummaryInputs.code(dir)}" }
+        }
+        then {
+            assert process.success
+            def s = RunSummary.valid(process.out.json[0][1])
+            assert s.sample_count == 0 && s.samples == [] && s.qc.values().every { n -> n == 0 }
+            assert RunSummary.notice(s).collect { k, v -> v } == [ [ 'no data', 'na' ] ] * 6 + [ [ 'not run', 'na' ] ]
+            assert s.cohort_summary.values().every { v -> v == null }
+            assert s.modules.qc_doublets == [ status: 'not_run', reason: 'no quality control' ]
+        }
+    }
+
+    // 2,000 samples: each fifth fails, each fifth after it warns, and the figures differ from sample to sample,
+    // so that a median over a part of the samples is another one. With IDs and names of full length and many flags
+    // 1,000 samples are still too much for the file.
+    [
+        [ 'short names', false, { int listed -> listed == 1000 } ],
+        [ 'long names and many flags', true, { int listed -> listed > 400 && listed < 1000 } ],
+    ].each { what, long_names, as_expected ->
+        test("2,000 samples - ${what}: the run's figures count all of them, whatever the file lists") {
+            when {
+                def dir = "${outputDir}/../inputs"
+                def ids = (1..2000).collect { n -> String.format('PRJ042_S%04d', n) + (long_names ? '_' + 'x' * 50 : '') }
+                def all = ids.withIndex().collect { id, n ->
+                    SummaryInputs.summary(id, [ called: 2000 + n, kept: 1100 + n % 700, genes: 1000 + (n * 7919) % 3001, mito: n % 5 == 0 ? 30 : n % 5 == 1 ? 15 : 2 + (n % 7), status: n % 50 == 0 ? 'dropped' : 'ok' ])
+                }
+                SummaryInputs.summaries(dir, all)
+                SummaryInputs.bundle(dir, long_names ? ids.collectMany { id -> [ 'most_cells_called:ID:scdblfinder', 'most_cells_called:ID:doubletdetection', 'most_cells_called:ID:scrublet', 'insufficient_empty_droplets:ID', 'solo_failed:ID', 'scrublet_failed:ID', 'doubletdetection_failed:ID' ].collect { w -> w.replace('ID', id) } } : [],
+                    ids.collectMany { id -> [ [ id, 'number_of_reads', 123456789 ], [ id, 'valid_barcodes', 0.98765 ], [ id, 'mapped_to_genome', 0.87654 ], [ id, 'sequencing_saturation', 0.76543 ], [ id, 'confidently_mapped_reads_in_cells', 0.65432 ] ] })
+                SummaryInputs.dropped(dir, all.findAll { s -> s.status == 'dropped' }.collect { s -> s.sample })
+                SummaryInputs.screen(dir, ids.collectEntries { id -> [ (id + '_gex'): [ sample: id, reads_screened: 1000, classified_pct: 12.34 ] +
+                    (1..3).collectEntries { i -> [ ("top${i}_name".toString()): 'Taxon'.padRight(long_names ? 120 : 20, 'x'), ("top${i}_pct_screened".toString()): 1.25 ] } ] })
+                SummaryInputs.settings(dir)
+                // The same inputs twice, the files in another order
+                process {
+                    """
+                    ${SummaryInputs.code(dir)}
+                    def given = input[0]
+                    input[0] = channel.of([ 1, given ], [ 2, given ]).map { n, item -> [ item[0] + [ n: n ], n == 1 ? item[1] : item[1].reverse() ] + item.drop(2) }
+                    """
+                }
+            }
+            then {
+                assert process.success
+                def files = process.out.json.collect { item -> new File(item[1].toString()) }
+                def s = RunSummary.valid(files[0])
+                def given = new File("${outputDir}/../inputs/qc").listFiles().collect { f -> new groovy.json.JsonSlurper().parse(f) }.sort { x -> x.sample }
+                def retained = given.findAll { x -> x.status == 'ok' }
+                def median = { List values -> def sorted = values.sort(false); (sorted[(sorted.size() - 1).intdiv(2)] + sorted[sorted.size().intdiv(2)]) / 2 }
+                def value = s.notice_metrics.collectEntries { m -> [ (m.key): m.value ] }
+                assertAll(
+                    { assert files.size() == 2 && files[0].bytes == files[1].bytes },
+                    { assert as_expected(s.samples.size()) && files[0].length() < 2097152 },
+                    { assert s.sample_count == 2000 && s.omitted.samples == 2000 - s.samples.size() },
+                    // Of the whole run, not of the list
+                    { assert s.qc == [ n_pass: long_names ? 0 : 1200, n_warn: long_names ? 1600 : 400, n_fail: 400, n_na: 0, n_dropped: 40 ] },
+                    { assert value.total_retained_singlets == retained.sum { x -> x.cells.kept } && s.cohort_summary.total_cells_retained == value.total_retained_singlets },
+                    { assert s.cohort_summary.total_cells_raw == given.sum { x -> x.cells.called } },
+                    { assert value.genes_per_cell_median == median(retained.collect { x -> x.medians.kept.n_genes }) },
+                    { assert value.mito_pct_median == median(retained.collect { x -> x.medians.called.pct_counts_mito }) },
+                    // The worst are listed, and of the last kind the first by ID
+                    { assert s.samples.count { x -> x.qc_status == 'fail' } == 400 && s.samples.count { x -> x.pipeline_status != 'ok' } == 40 },
+                    { assert s.samples.count { x -> x.qc_status == 'warn' } == (long_names ? s.samples.size() - 400 : 400) },
+                    { def last = s.samples.findAll { x -> x.qc_status == (long_names ? 'warn' : 'pass') }.collect { x -> x.id }
+                      def of_kind = given.withIndex().findAll { _x, n -> long_names ? n % 5 != 0 : n % 5 > 1 }.collect { x, _n -> x.sample }
+                      assert last == of_kind.take(last.size()) }
+                )
+            }
+        }
+    }
+
+    [
+        [ 'a bundle without a manifest', 'bundle PRJ042.integration: manifest.json not found', { dir -> SummaryInputs.write(dir, 'PRJ042.integration/tables/x.tsv', 'x\n') } ],
+        [ 'a group with a manifest of its own', 'group pseudobulk: a group of bundles has no manifest.json of its own', { dir -> SummaryInputs.write(dir, 'pseudobulk/manifest.json', [:]) } ],
+        [ 'a bundle of a group without a manifest', 'bundle PRJ042__x.deseq2: manifest.json not found', { dir -> SummaryInputs.write(dir, 'pseudobulk/PRJ042__x.deseq2/x', 'x\n') } ],
+        [ 'two bundles of a module', 'bundle PRJ042.second: a second bundle for module qc_doublets', { dir -> SummaryInputs.write(dir, 'PRJ042.second/manifest.json', [ schema_version: '1.2', module: 'qc_doublets', status: 'ok' ]) } ],
+        [ 'a reason without a word', 'sample_status: reason must be one of too_few_cells', { dir -> SummaryInputs.write(dir, 'failed_samples.tsv', 'sample\tstage\treason\nPRJ042_S01\tqc\tother\n') } ],
+    ].each { what, message, prepare ->
+        test("refused - ${what}") {
+            when {
+                def dir = "${outputDir}/../inputs"
+                SummaryInputs.summaries(dir, [ SummaryInputs.summary('PRJ042_S01') ])
+                SummaryInputs.bundle(dir, [])
+                prepare(dir)
+                SummaryInputs.settings(dir)
+                process { "${SummaryInputs.code(dir)}" }
+            }
+            then {
+                assert process.failed
+                assert failure(process).contains("SUMMARY_JSON input error: ${message}")
+            }
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+        when {
+            def dir = "${outputDir}/../inputs"
+            SummaryInputs.summaries(dir, [ SummaryInputs.summary('PRJ042_S01') ])
+            SummaryInputs.settings(dir)
+            process { "${SummaryInputs.code(dir)}" }
+        }
+        then {
+            assert process.success
+            assert process.out.json.collect { item -> new File(item[1].toString()).name } == [ 'PRJ042.json' ]
+            assert process.out.versions.size() == 1
+        }
+    }
+}

@@ -17,6 +17,7 @@ include { SCRNASEQ                } from './workflows/scrnaseq'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { referenceInputs         } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
+include { resolvedQcMetrics       } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { resolveSpecies          } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 include { starsoloWhitelists      } from './subworkflows/local/utils_nfcore_scrnaseq_pipeline'
 
@@ -133,7 +134,16 @@ workflow MAGIC_SCRNASEQ {
         params.multiqc_config,
         params.multiqc_logo,
         params.outdir,
-        [ id: params.analysis_id, species: resolveSpecies(params), ambient_method: params.ambient_method, create_bam: params.run_velocity || params.save_bam, skip_report: params.skip_report ],
+        [
+            id: params.analysis_id,
+            species: resolveSpecies(params),
+            ambient_method: params.ambient_method,
+            create_bam: params.run_velocity || params.save_bam,
+            skip_report: params.skip_report,
+            assay_type: params.assay_type,
+            entry_mode: params.input ? 'fastq' : (params.input_matrices ? 'matrices' : 'h5ad'),
+            qc_metrics: resolvedQcMetrics(params)
+        ],
     )
     emit:
     multiqc_report = SCRNASEQ.out.multiqc_report // channel: /path/to/multiqc_report.html

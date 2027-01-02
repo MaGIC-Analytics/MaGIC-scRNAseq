@@ -57,7 +57,9 @@ nextflow_pipeline {
                 { assert new File(outdir, 'primary/web_summaries').list().sort() == [ 'PRJ043_S01.html', 'PRJ043_S02.html' ] },
                 { assert outdir.list().sort() == [ 'multiqc', 'pipeline_info', 'primary', 'secondary' ] },
                 { assert mqc.collect { row -> row.Sample } == samples && mqc.every { row -> row.chemistry_detected == '10x_3p' && row.pct_valid_barcodes.toDouble() > 95 } },
-                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('cellranger: 11.0.0') }
+                { assert new File(outdir, 'pipeline_info/software_versions.yml').text.contains('cellranger: 11.0.0') },
+                // The run summary takes the aligner's figures under Cell Ranger's names
+                { assert RunSummary.figures(RunSummary.of(outdir), 'PRJ043_S01').with { f -> f.reads == 128061 && f.valid_barcode_share > 95 && f.mapped_share > 90 && f.reads_in_cells_share > 90 && f.sequencing_saturation > 0 } }
             )
         }
     }

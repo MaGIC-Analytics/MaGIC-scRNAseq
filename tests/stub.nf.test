@@ -44,7 +44,7 @@ nextflow_pipeline {
                 // contaminant screen of the two libraries (the test profile's database is an archive,
                 // so it is unpacked first), STARsolo on the two libraries (the whitelist is plain, so
                 // nothing is unpacked for it), every step from the counts to the cell QC for the two
-                // samples, the bundle, the two pages, the report and MultiQC. No vendor aligner runs here; tests/cellranger.nf.test
+                // samples, the bundle, the two pages, the report, MultiQC and the run summary. No vendor aligner runs here; tests/cellranger.nf.test
                 // has the stub run of Cell Ranger.
                 { assert names.collect { n -> n.tokenize(' ')[0].tokenize(':')[-1] }.sort() == [
                     'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
@@ -55,7 +55,7 @@ nextflow_pipeline {
                     'MAGIC_SC_QC', 'MAGIC_SC_QC', 'MULTIQC', 'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE', 'QUARTO_ASSEMBLE',
                     'SC_DOUBLETVOTE', 'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES', 'SC_SAMPLES',
                     'STAGE_SC_CORE', 'STAGE_SC_CORE', 'STAR_GENOMEGENERATE', 'STAR_STARSOLO', 'STAR_STARSOLO',
-                    'TRANSGENE_APPEND', 'UNTAR_KRAKEN_DB' ] },
+                    'SUMMARY_JSON', 'TRANSGENE_APPEND', 'UNTAR_KRAKEN_DB' ] },
                 { assert !names.any { n -> n.contains('CELLRANGER') || n.contains('SPLITPIPE') } },
                 // Published: exactly krona/, multiqc/, pipeline_info/ and secondary/ with the bundle,
                 // the notebooks and the report
@@ -65,6 +65,8 @@ nextflow_pipeline {
                 // The collated versions (versions.yml of every process on the topic) and the copy MultiQC reads
                 { assert new File(outdir, 'pipeline_info/software_versions.yml').readLines().contains('Workflow:') },
                 { assert new File(outdir, 'pipeline_info/scrnaseq_software_mqc_versions.yml').isFile() },
+                // The run summary, the one step after MultiQC; its versions.yml is in no collated file
+                { assert new File(outdir, 'pipeline_info/magic_summary.json').isFile() && !new File(outdir, 'pipeline_info/software_versions.yml').text.contains('SUMMARY_JSON') },
                 { assert outdir.toPath().resolve('pipeline_info').toFile().list().any { n -> n ==~ /params_.*\.json/ } }
             )
         }

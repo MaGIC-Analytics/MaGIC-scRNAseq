@@ -105,7 +105,7 @@ configuration and loaded with `-c`; an explicit parameter (`--fasta`, `--gtf`,
 `secondary/<analysis_id>.qc_doublets/` (tables, figures, a notebook checkpoint and a manifest of the
 cell QC and the doublet calls), `secondary/report/index.html` (the report; its notebooks are in
 `secondary/notebooks/`; neither with `--skip_report`), `primary/web_summaries/` (Cell Ranger runs), `krona/`, `multiqc/`
-and `pipeline_info/` (see [docs/output.md](docs/output.md)).
+and `pipeline_info/`, with the run summary `magic_summary.json` (see [docs/output.md](docs/output.md)).
 
 ## Tests
 

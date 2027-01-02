@@ -28,7 +28,8 @@ nextflow_workflow {
                 input[7] = null
                 input[8] = null
                 input[9] = params.outdir
-                input[10] = [ id: 'magic_scrnaseq', species: 'human', ambient_method: 'auto', create_bam: false ]
+                input[10] = [ id: 'magic_scrnaseq', species: 'human', ambient_method: 'auto', create_bam: false, assay_type: 'scrna', entry_mode: 'h5ad',
+                               qc_metrics: [ sample_metrics: [], cohort_metrics: [] ] ]
                 """
             }
         }

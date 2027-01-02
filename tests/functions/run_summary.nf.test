@@ -1,0 +1,108 @@
+// The definitions of the run summary's figures, --qc_thresholds_json over them, and what the workflow tells
+// SUMMARY_JSON beside its files. The functions run no pipeline, so this file lives in tests/functions/,
+// which nf-core lint's nf_test_content check does not scan.
+nextflow_function {
+
+    name "Test the settings of the run summary"
+    script "../../subworkflows/local/utils_nfcore_scrnaseq_pipeline/main.nf"
+    tag "functions"
+    tag "run_summary"
+
+    def limits = { Map result -> result.cohort_metrics.collectEntries { m -> [ (m.key): m.thresholds ? [ m.thresholds.pass, m.thresholds.warn ] : null ] } }
+
+    [ [ 'scrna', [ 10, 20 ] ], [ 'snrna', [ 1, 2 ] ] ].each { assay, mito ->
+        test("qcMetrics - the preset ${assay}, and definitions that fit the schema") {
+            function "qcMetrics"
+            when {
+                function { "input[0] = '${assay}'\ninput[1] = null" }
+            }
+            then {
+                assert function.success
+                def found = function.result
+                def keys = found.sample_metrics.collect { m -> m.key }
+                assertAll(
+                    { assert found.problems == [] },
+                    { assert limits(found) == [ total_retained_singlets: [ 1, 1 ], cells_per_sample_median: [ 1000, 500 ], genes_per_cell_median: [ 1000, 500 ],
+                        umis_per_cell_median: [ 2000, 1000 ], mito_pct_median: mito, doublet_pct_overall: [ 12, 20 ], scib_composite_score: null ] },
+                    { assert found.cohort_metrics.count { m -> m.in_notice } <= 10 && found.cohort_metrics.every { m -> m.label.length() <= 40 && m.direction in [ 'min', 'max' ] } },
+                    // With the seven figures of the screen at most 40 per sample
+                    { assert keys.toSet().size() == keys.size() && keys.size() + 7 <= 40 },
+                    { assert (keys + found.cohort_metrics.collect { m -> m.key }).every { key -> key ==~ /[a-z][a-z0-9_]{0,39}/ } },
+                    { assert found.sample_metrics.every { m -> m.judged_by == null || m.judged_by in limits(found).keySet() } },
+                    { assert found.cohort_metrics.every { m -> m.source == null || m.source in keys } }
+                )
+            }
+        }
+    }
+
+    test("qcMetrics - one value, both values, and values for a metric without a preset") {
+        function "qcMetrics"
+        when {
+            function { '''input[0] = 'scrna'
+                input[1] = '{"genes_per_cell_median": {"warn": 20}, "mito_pct_median": {"pass": 15.5, "warn": 25}, "scib_composite_score": {"pass": 0.6, "warn": 0.4}}' ''' }
+        }
+        then {
+            assert function.success
+            assert function.result.problems == []
+            def found = limits(function.result)
+            assert found.genes_per_cell_median == [ 1000, 20 ] && found.mito_pct_median == [ 15.5, 25 ] && found.scib_composite_score == [ 0.6, 0.4 ]
+            assert found.umis_per_cell_median == [ 2000, 1000 ]
+        }
+    }
+
+    [
+        [ 'an unknown metric', '{"genes_per_cell": {"pass": 1}}', [ "'genes_per_cell' is not a metric with thresholds; these are total_retained_singlets, cells_per_sample_median, genes_per_cell_median, umis_per_cell_median, mito_pct_median, doublet_pct_overall, scib_composite_score" ] ],
+        [ 'an unknown value', '{"genes_per_cell_median": {"fail": 1}}', [ "genes_per_cell_median has 'fail'; a metric takes pass and warn" ] ],
+        [ 'no number', '{"genes_per_cell_median": {"pass": "800", "warn": null}}', [ 'genes_per_cell_median: pass is not a number', 'genes_per_cell_median: warn is not a number' ] ],
+        [ 'warn above pass where more is better', '{"genes_per_cell_median": {"pass": 400}}', [ 'genes_per_cell_median: warn (500) is above pass (400), but higher is better' ] ],
+        [ 'warn below pass where less is better', '{"mito_pct_median": {"warn": 5}}', [ 'mito_pct_median: warn (5) is below pass (10), but lower is better' ] ],
+        [ 'one value without a preset', '{"scib_composite_score": {"pass": 1}}', [ 'scib_composite_score has no preset, so it needs both pass and warn' ] ],
+        [ 'a list', '[1]', [ 'the file is not a JSON object of the form { "<metric>": { "pass": <number>, "warn": <number> } }' ] ],
+        [ 'a number in place of pass and warn', '{"genes_per_cell_median": 800}', [ 'the file is not a JSON object of the form { "<metric>": { "pass": <number>, "warn": <number> } }' ] ],
+        [ 'no JSON', 'genes: 1', [ 'the file is not a JSON object of the form { "<metric>": { "pass": <number>, "warn": <number> } }' ] ],
+    ].each { what, text, problems ->
+        test("qcMetrics - refused: ${what}") {
+            function "qcMetrics"
+            when {
+                function { "input[0] = 'scrna'\ninput[1] = '${text}'" }
+            }
+            then {
+                assert function.success
+                assert function.result.problems == problems
+            }
+        }
+    }
+
+    def conventions = 'assets/notebooks/magic_conventions.yml'
+    def boxes = new org.yaml.snakeyaml.Yaml().load(new File(conventions).text).text.qc_warnings.values()
+
+    [
+        [ 'fastq', false, false, [ 'multiqc/multiqc_report.html', 'secondary/report/index.html', 'krona/kraken2_krona.html' ] ],
+        [ 'fastq', true, true, [ 'multiqc/multiqc_report.html' ] ],
+        [ 'matrices', false, false, [ 'multiqc/multiqc_report.html', 'secondary/report/index.html' ] ],
+        [ 'h5ad', false, false, [ 'multiqc/multiqc_report.html' ] ],
+    ].each { mode, skip_kraken, skip_report, reports ->
+        test("summarySettings - ${mode}${skip_kraken ? ' --skip_kraken --skip_report' : ''}") {
+            function "summarySettings"
+            when {
+                function {
+                    """
+                    input[0] = [ entry_mode: '${mode}', assay_type: 'scrna', metrics: [ sample_metrics: [], cohort_metrics: [] ], skip_kraken: ${skip_kraken}, skip_report: ${skip_report} ]
+                    input[1] = file('${baseDir}/${conventions}')
+                    """
+                }
+            }
+            then {
+                assert function.success
+                def found = function.result
+                assertAll(
+                    { assert found.reports_expected == reports },
+                    // The codes the Overview page shows as warnings are flags; a dropped sample has one of its own
+                    { assert found.warning_codes.toSet() == boxes.findAll { b -> b.type == 'warning' }.collectMany { b -> b.codes }.toSet() - 'sample_dropped' },
+                    { assert 'cellbender_failed' in found.warning_codes && 'cells_not_scored' in found.note_codes && 'sample_dropped' in found.note_codes },
+                    { assert found.not_run.keySet().contains('qc_doublets') == (mode == 'h5ad') && found.not_run.integration == 'not available in this version' }
+                )
+            }
+        }
+    }
+}

@@ -261,6 +261,35 @@ A sample that keeps fewer than `--min_cells_per_sample` cells (50; at least 1) i
 `pipeline_info/failed_samples.tsv`, in MultiQC and in the bundle, and the run goes on with the others.
 When every sample is dropped the run still ends normally, and its log says so.
 
+## The flags of the run summary (`--qc_thresholds_json`)
+
+[`pipeline_info/magic_summary.json`](output.md#run-summary) calls each headline figure of the run, and the same figure of
+each sample, `pass`, `warn` or `fail`. These flags inform; they remove no cell and no sample. The values they
+are judged by come from the preset of `--assay_type`:
+
+| Metric | Figure | `pass` | `warn` |
+|---|---|---|---|
+| `total_retained_singlets` | cells kept in the run | at least 1 | |
+| `cells_per_sample_median` | cells kept per sample | at least 1000 | at least 500 |
+| `genes_per_cell_median` | genes per kept cell | at least 1000 | at least 500 |
+| `umis_per_cell_median` | UMIs per kept cell | at least 2000 | at least 1000 |
+| `mito_pct_median` | mitochondrial share of the called cells | at most 10% (`snrna`: 1%) | at most 20% (`snrna`: 2%) |
+| `doublet_pct_overall` | consensus doublets among the called cells | at most 12% | at most 20% |
+| `scib_composite_score` | integration score, not computed in this version | | |
+
+`--qc_thresholds_json` names a JSON file with other values, for the run and for every sample of it. A value
+that is left out keeps the preset:
+
+```json
+{
+  "genes_per_cell_median": { "pass": 800, "warn": 400 },
+  "mito_pct_median": { "pass": 15 }
+}
+```
+
+An unknown metric, a key other than `pass` and `warn`, a value that is no number, and a `warn` on the wrong side
+of its `pass` stop the run at start-up.
+
 ## The report (`--skip_report`)
 
 A run from reads or matrices ends with a report in `secondary/report/`, made from the result bundles

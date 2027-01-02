@@ -69,6 +69,10 @@ Initial version of magic/scrnaseq, created with the [nf-core](https://nf-co.re/)
   analysis step, with the notebooks, their frozen results and the script that rebuilds the report in
   `secondary/notebooks/`. `--skip_report` leaves both folders out.
 - `assets/magic_kernels.json`, the images of the notebooks' kernels, copied to `pipeline_info/` in every run.
+- The run summary `pipeline_info/magic_summary.json`, written at the end of every run: status and QC flags per
+  sample, headline figures ready to print, and the status of every module (`assets/summary.schema.json`, version
+  2.0). Its figures and their pass and warn values are in `assets/qc_metrics.yml`; `--qc_thresholds_json` replaces the
+  values by metric, and a file with an unknown metric stops the run at start-up.
 - The test profile runs from reads to the report on the CPU.
 
 ### `Changed`

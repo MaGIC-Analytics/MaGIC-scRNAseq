@@ -37,7 +37,7 @@ nextflow_pipeline {
             assert workflow.success
             // The reference preparation with the Cell Ranger index alone, the read QC and contaminant
             // screen of the two libraries, every step from the counts to the cell QC for each of the
-            // two samples, the bundle and MultiQC
+            // two samples, the bundle, MultiQC and the run summary
             assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
                 'BRACKEN_BRACKEN', 'BRACKEN_BRACKEN', 'CELLRANGER_BUILDREF', 'CELLRANGER_COUNT', 'CELLRANGER_COUNT',
                 'FASTQC', 'FASTQC', 'GENE_TABLE', 'GTF_FILTER',
@@ -46,7 +46,7 @@ nextflow_pipeline {
                 'MAGIC_CELLBENDER', 'MAGIC_CELLBENDER', 'MAGIC_DOUBLETS_PY', 'MAGIC_DOUBLETS_PY',
                 'MAGIC_INGEST_MATRICES', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'MAGIC_SCDBLFINDER',
                 'MAGIC_SC_QC', 'MAGIC_SC_QC', 'MULTIQC', 'POOLED_SUBSAMPLE', 'POOLED_SUBSAMPLE',
-                'SC_DOUBLETVOTE', 'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES', 'SC_SAMPLES', 'TRANSGENE_APPEND' ]
+                'SC_DOUBLETVOTE', 'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES', 'SC_SAMPLES', 'SUMMARY_JSON', 'TRANSGENE_APPEND' ]
             assert new File(params.outdir).list().sort() == [ 'krona', 'multiqc', 'pipeline_info', 'primary', 'secondary' ]
             assert new File(params.outdir, 'primary/web_summaries').list().sort() == [ 'PRJ042_S01.html', 'PRJ042_S02.html' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()

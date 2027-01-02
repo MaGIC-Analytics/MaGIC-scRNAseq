@@ -25,7 +25,7 @@ nextflow_pipeline {
             assert workflow.success
             assert workflow.trace.tasks().collect { t -> t.name.tokenize(':')[-1].tokenize(' ')[0] }.sort() == [
                 'MAGIC_CELLBENDER', 'MAGIC_DOUBLETS_PY', 'MAGIC_INGEST_MATRICES', 'MAGIC_SCDBLFINDER', 'MAGIC_SC_QC', 'MULTIQC',
-                'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES' ]
+                'SC_DOUBLETVOTE', 'SC_QCBUNDLE', 'SC_SAMPLES', 'SUMMARY_JSON' ]
             assert new File(params.outdir).list().sort() == [ 'multiqc', 'pipeline_info', 'secondary' ]
             assert new File(params.outdir, 'pipeline_info/software_versions.yml').isFile()
         }
